@@ -9,6 +9,7 @@ import {
   classifyNotesTree,
   defaultNotesPolicy,
   loadNotesPolicy,
+  matchesNotesRule,
   normalizeNotesPolicy,
 } from '../notes-policy.js'
 
@@ -37,6 +38,31 @@ test('默认类语义与 YAML 策略可生成并回读', (t) => {
   const loaded = loadNotesPolicy(vault)
   assert.deepEqual(loaded.rules, policy.rules)
   assert.deepEqual(loaded.classes, policy.classes)
+})
+
+test('目录规则支持 * / ?，并可覆盖权威度与复验天数', (t) => {
+  assert.equal(matchesNotesRule('项目-Alpha', '项目-*'), true)
+  assert.equal(matchesNotesRule('项目-A', '项目-?'), true)
+  assert.equal(matchesNotesRule('项目-Alpha', '项目-?'), false)
+  assert.equal(matchesNotesRule('Clippings', 'Clippings/'), true)
+  assert.equal(matchesNotesRule('Clippings-old', 'Clippings/'), false)
+
+  const vault = temporaryVault(t)
+  const notes = path.join(vault, 'notes')
+  writeNote(notes, '项目-Alpha/方案.md', '# 方案\n')
+  writeNote(notes, '其他-Beta/方案.md', '# 方案\n')
+  const policy = normalizeNotesPolicy({
+    ...defaultNotesPolicy(),
+    default: 'note',
+    rules: [{ match: '项目-*', class: 'note', authority: 0.6, freshnessDays: 365 }],
+  })
+  const result = classifyNotesTree(notes, policy)
+  const alpha = result.entries.find((entry) => entry.path === '项目-Alpha')
+  assert.equal(alpha.class, 'note')
+  assert.equal(alpha.authority, 0.6)
+  assert.equal(alpha.freshnessDays, 365)
+  assert.equal(result.files.find((file) => file.path === '项目-Alpha/方案.md').authority, 0.6)
+  assert.equal(result.files.find((file) => file.path === '其他-Beta/方案.md').authority, 1)
 })
 
 test('通用 Profile：default=note 时未命中目录不会被误排除', (t) => {

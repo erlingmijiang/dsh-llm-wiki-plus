@@ -43,7 +43,6 @@
   <nav class="nav" id="nav">
     <button data-view="home" class="active">首页</button>
     <button data-view="ingest">＋ 开始摄入</button>
-    <button data-view="profile">知识库设定</button>
     <button data-view="unknown">知识空缺</button>
     <button data-view="research">深入研究</button>
     <button data-view="manage">人工审阅</button>
@@ -80,7 +79,8 @@
     </div>
   </section>
   <section class="view" id="view-profile">
-    <div class="hero"><div><h2>先告诉知识库：这是什么领域</h2><p>知识库不是只能装一种内容。用向导定义这个库的领域、知识对象、关系和抽取规则，之后所有摄入与检索都按这套设定工作。第一次使用建议先完成这一步。</p></div><span class="badge" id="profile-state">未初始化</span></div>
+    <div class="hero"><div><h2>先告诉知识库：这是什么领域</h2><p>这是首次初始化向导。保存后本页不会留在主导航；以后要改，请从「设置 → 高级 → 知识库设定」进入，并完成强确认。</p></div><span class="badge" id="profile-state">未初始化</span></div>
+    <div id="profile-edit-banner" class="notice" hidden>高级修改：会改变知识对象、关系或分类规则。保存前必须逐条查看差异，并手敲确认句。</div>
     <div id="profile-error"></div>
     <div class="section card">
       <h2>1. 这个库要解决什么问题</h2>
@@ -121,6 +121,14 @@
     </div>
   </section>
   <section class="view" id="view-notes">
+    <div class="section card">
+      <h2>目录读取规则</h2>
+      <p class="sub">只作用于 notes/ 第一层目录，不读笔记正文。支持 <code>*</code> 与 <code>?</code>；每条规则可覆盖类别、权威度和复验天数。未命中走默认类别。</p>
+      <div class="toolbar"><label class="research-field" for="notes-rules-default"><span>未命中默认</span><select class="select" id="notes-rules-default"><option value="note">note（普通笔记）</option><option value="exclude">exclude（不读取）</option></select></label><label class="research-field" for="notes-rules-model"><span>Agent 草案模型</span><select class="select" id="notes-rules-model" style="min-width:220px"></select></label><button class="btn" id="notes-rules-agent">Agent 建议</button><button class="btn" id="notes-rules-preview">预览匹配</button></div>
+      <div class="table-wrap"><table><thead><tr><th>目录通配符</th><th>类别</th><th>权威度</th><th>复验天数</th><th></th></tr></thead><tbody id="notes-rules-rows"></tbody></table></div>
+      <div class="settings-actions"><button class="btn" id="notes-rules-add">＋ 添加规则</button><button class="btn primary" id="notes-rules-save">保存目录规则</button><span class="muted" id="notes-rules-status"></span></div>
+      <div id="notes-rules-result"></div>
+    </div>
     <div class="toolbar"><input class="input" id="note-query" placeholder="搜索目录或分类…"><select class="select" id="note-filter"><option value="all">全部类别</option><option value="note">主笔记</option><option value="literature">第三方文献</option><option value="reflection">个人感悟</option><option value="excluded">已排除</option><option value="technical">技术目录</option></select></div>
     <div id="notes-warnings"></div><div id="notes-table"></div>
   </section>
@@ -259,13 +267,14 @@
 </main>
 </div>
 <script>
-const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
+const PROFILE_EDIT_CONFIRM_PHRASE = '我已知且确认修改本体规则所可能导致的潜在影响和风险'
+const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
 const $=id=>document.getElementById(id)
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild);return n}
 const titles={home:['知识库首页','笔记、证据与当前状态'],ingest:['开始摄入','选择文件、模型并跟踪后台队列'],notes:['笔记与分类','按第一层文件夹前缀识别，不按文件名猜测'],health:['同步健康','知道哪里落后，避免版本悄悄分叉'],nav:['主题导航','主题树、技能包与压缩提案——都是可重建派生物'],research:['深入研究','DSH 自带检索优先，外部引擎按 key 降级；深研报告只作不可信证据'],profile:['知识库设定','用向导定义领域、知识对象、关系和抽取规则'],unknown:['知识空缺','从未知问题到研究、审阅与证据覆盖的可追踪地图'],help:['新手引导','先会用，再逐步了解断言与本体'],manage:['人工审阅','人工审批审阅队列与本体提案'],settings:['设置','更换摄入模型，并管理检索、图谱与队列']}
 const requestedView=new URLSearchParams(location.search).get('view');if(titles[requestedView])state.view=requestedView
-function show(view){if(view!=='unknown')stopUnknownPoll();state.view=view;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('title').textContent=titles[view][0];$('subtitle').textContent=titles[view][1];if(view==='settings'){loadSettings();loadCredentials()};if(view==='ingest')loadIntake();if(view==='profile')loadProfile();if(view==='manage')loadManage();if(view==='nav')loadNav();if(view==='health')loadEvolution();if(view==='research')loadResearch();if(view==='unknown'){loadUnknown();loadUnknownExpansion()}}
+function show(view){if(view!=='unknown')stopUnknownPoll();state.view=view;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('title').textContent=titles[view][0];$('subtitle').textContent=titles[view][1];if(view==='settings'){loadSettings();loadCredentials()};if(view==='ingest')loadIntake();if(view==='profile')loadProfile();if(view==='notes')loadNotesRules();if(view==='manage')loadManage();if(view==='nav')loadNav();if(view==='health')loadEvolution();if(view==='research')loadResearch();if(view==='unknown'){loadUnknown();loadUnknownExpansion()}}
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)))
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)))
 $('refresh').addEventListener('click',load)
@@ -277,6 +286,162 @@ function renderStats(){const d=state.data,h=d.health||{},n=d.notes||{};const box
 function renderHome(){const d=state.data,box=clear($('home-notices'));const notices=[];if(d.legacy)notices.push(['当前库还没有 notes/。这是旧版兼容模式，可以从 DSH 概览初始化四层目录。','info']);if(d.notes?.rootFiles?.length)notices.push([`根目录有 ${d.notes.rootFiles.length} 个未归档文件，按规则不会入库。`,'']);if(d.notes?.unmatched?.length)notices.push([`发现 ${d.notes.unmatched.length} 个未分类目录，已保守排除。`,'']);if(d.sync?.noteDirty)notices.push([`${d.sync.noteDirty} 篇笔记有改动待同步。`,'']);if(d.sync?.conflicts)notices.push([`${d.sync.conflicts} 个同步冲突需要裁决。`,'']);if(!notices.length)notices.push(['目前没有发现需要处理的分类或同步问题。','info']);for(const [t,k] of notices)box.append(notice(t,k));const classes=clear($('home-classes'));const counts=d.notes?.counts||{};for(const key of ['note','literature','reflection','excluded','technical']){const b=node('span','badge '+key,`${className(key)} ${counts[key]||0}`);b.style.margin='0 8px 8px 0';classes.append(b)}if(!d.notes?.present)classes.append(node('span','muted','尚未扫描笔记区'))}
 function className(k){return {note:'主笔记',literature:'第三方文献',reflection:'个人感悟',excluded:'已排除',technical:'技术目录'}[k]||k}
 function fileCount(entry){return entry.fileCount??entry.files?.length??entry.noteCount??0}
+const NOTES_RULE_CLASSES = [['note','主笔记'],['literature','第三方文献'],['reflection','个人感悟'],['technical','技术目录'],['excluded','已排除']]
+function notesRuleRow(rule = {}) {
+  const row = node('tr')
+  const match = node('input', 'input')
+  match.dataset.field = 'match'
+  match.value = rule.match || ''
+  match.placeholder = '例如 项目-*'
+  match.style.minWidth = '180px'
+  const cls = node('select', 'select')
+  cls.dataset.field = 'class'
+  for (const [value, label] of NOTES_RULE_CLASSES) {
+    const option = node('option', '', label)
+    option.value = value
+    cls.append(option)
+  }
+  cls.value = rule.class || 'note'
+  const authority = node('input', 'input')
+  authority.dataset.field = 'authority'
+  authority.type = 'number'
+  authority.min = '0'
+  authority.step = '0.1'
+  authority.value = rule.authority ?? ''
+  authority.placeholder = '按类别'
+  authority.style.width = '100px'
+  const freshness = node('input', 'input')
+  freshness.dataset.field = 'freshnessDays'
+  freshness.type = 'number'
+  freshness.min = '0'
+  freshness.step = '1'
+  freshness.value = rule.freshnessDays ?? ''
+  freshness.placeholder = '按类别'
+  freshness.style.width = '110px'
+  const remove = node('button', 'btn', '移除')
+  remove.type = 'button'
+  remove.addEventListener('click', () => row.remove())
+  const cells = [match, cls, authority, freshness]
+  for (const control of cells) {
+    const cell = node('td')
+    cell.append(control)
+    row.append(cell)
+  }
+  const action = node('td')
+  action.append(remove)
+  row.append(action)
+  return row
+}
+function renderNotesRuleRows(rules = []) {
+  const body = clear($('notes-rules-rows'))
+  for (const rule of rules) body.append(notesRuleRow(rule))
+  if (!rules.length) body.append(notesRuleRow())
+}
+function notesRulesModel() {
+  const value = $('notes-rules-model').value || ''
+  if (!value.includes('|')) return {}
+  const [provider, model] = value.split('|')
+  return { provider, model }
+}
+function collectNotesRulesPolicy() {
+  const rules = []
+  for (const row of $('notes-rules-rows').querySelectorAll('tr')) {
+    const match = String(row.querySelector('[data-field="match"]')?.value || '').trim()
+    if (!match) continue
+    const rule = { match, class: row.querySelector('[data-field="class"]')?.value || 'note' }
+    const authority = Number(row.querySelector('[data-field="authority"]')?.value)
+    const freshness = Number(row.querySelector('[data-field="freshnessDays"]')?.value)
+    if (Number.isFinite(authority) && authority >= 0 && String(row.querySelector('[data-field="authority"]')?.value || '').trim() !== '') rule.authority = authority
+    if (Number.isFinite(freshness) && freshness >= 0 && String(row.querySelector('[data-field="freshnessDays"]')?.value || '').trim() !== '') rule.freshnessDays = Math.round(freshness)
+    rules.push(rule)
+  }
+  return {
+    ...(state.notesRules.policy || {}),
+    default: $('notes-rules-default').value === 'exclude' ? 'exclude' : 'note',
+    warnOnUnmatched: true,
+    rules,
+  }
+}
+function renderNotesRulesPreview(result) {
+  const box = clear($('notes-rules-result'))
+  const classification = result?.classification || result
+  if (!classification) return
+  const counts = classification.counts || {}
+  const summary = node('div', 'settings-current')
+  summary.textContent = `匹配 ${counts.files ?? 0} 个文件 · ${counts.note ?? 0} 个笔记目录 · ${counts.excluded ?? 0} 个排除目录 · ${counts.warnings ?? 0} 个警告`
+  box.append(summary)
+  const list = node('div', 'kh-list')
+  for (const entry of classification.entries || []) {
+    const item = node('div', 'kh-item')
+    item.append(node('div', 't', `${entry.path}/ · ${className(entry.class)}`))
+    item.append(node('div', 'w', `权威度 ${entry.authority ?? '按类别'} · 复验 ${entry.freshnessDays ?? '按类别'} 天 · ${entry.reason || '规则'}`))
+    list.append(item)
+  }
+  if (!(classification.entries || []).length) list.append(node('div', 'empty', '没有匹配目录'))
+  box.append(list)
+}
+async function loadNotesRules() {
+  if (state.notesRules.loading) return
+  state.notesRules.loading = true
+  try {
+    const [profileBody, modelsBody, configBody] = await Promise.all([dshApi('getProfile', {}), dshApi('listModels', {}), dshApi('getConfig', {})])
+    if (!profileBody.ok) throw new Error(profileBody.error || '读取目录规则失败')
+    const policy = profileBody.result.notesPolicy || { default: 'note', rules: [] }
+    state.notesRules.policy = policy
+    $('notes-rules-default').value = policy.default === 'exclude' ? 'exclude' : 'note'
+    renderNotesRuleRows(policy.rules || [])
+    const models = modelsBody.ok ? modelsBody.result?.models || [] : []
+    if (!$('notes-rules-model').options.length) {
+      for (const model of models) {
+        const option = node('option', '', `${model.providerName || model.provider} · ${model.name || model.model}`)
+        option.value = `${model.provider}|${model.model}`
+        $('notes-rules-model').append(option)
+      }
+      const fallback = configBody.ok ? configBody.result?.settings?.defaultModel : null
+      const saved = localStorage.getItem('llm-wiki-notes-rules-model') || (fallback ? `${fallback.provider}|${fallback.model}` : '')
+      if (saved && [...$('notes-rules-model').options].some((option) => option.value === saved)) $('notes-rules-model').value = saved
+    }
+    $('notes-rules-status').textContent = profileBody.result.exists ? '' : '尚未完成知识库设定；保存规则前请先初始化。'
+  } catch (e) { $('notes-rules-status').textContent = '读取失败：' + e.message }
+  finally { state.notesRules.loading = false }
+}
+async function previewNotesRules() {
+  const policy = collectNotesRulesPolicy()
+  $('notes-rules-status').textContent = '正在预览匹配…'
+  try {
+    const body = await dshApi('notesRulesPreview', { policy })
+    if (!body.ok) throw new Error(body.error || '预览失败')
+    renderNotesRulesPreview(body.result)
+    $('notes-rules-status').textContent = '预览完成；没有写入任何文件。'
+  } catch (e) { $('notes-rules-status').textContent = '预览失败：' + e.message }
+}
+async function agentNotesRules() {
+  const policy = collectNotesRulesPolicy()
+  $('notes-rules-status').textContent = '正在让 Agent 根据目录结构生成草案…'
+  try {
+    const body = await dshApi('notesRulesDraft', { policy, ...notesRulesModel() })
+    if (!body.ok) throw new Error(body.error || '生成失败')
+    state.notesRules.policy = body.result.policy
+    $('notes-rules-default').value = body.result.policy.default === 'exclude' ? 'exclude' : 'note'
+    renderNotesRuleRows(body.result.policy.rules)
+    await previewNotesRules()
+    $('notes-rules-status').textContent = `草案已生成，未保存。${body.result.explanation || ''}`
+  } catch (e) { $('notes-rules-status').textContent = 'Agent 草案失败：' + e.message }
+}
+async function saveNotesRules() {
+  if (state.notesRules.saving) return
+  state.notesRules.saving = true
+  $('notes-rules-status').textContent = '正在保存目录规则…'
+  try {
+    const body = await dshApi('saveNotesRules', { policy: collectNotesRulesPolicy() })
+    if (!body.ok) throw new Error(body.error || '保存失败')
+    state.notesRules.policy = body.result.policy || body.result.notesPolicy
+    await load()
+    $('notes-rules-status').textContent = '目录规则已保存，笔记分类已重扫。'
+    toast('目录规则已保存。', 'ok')
+  } catch (e) { $('notes-rules-status').textContent = '保存失败：' + e.message }
+  finally { state.notesRules.saving = false }
+}
 function renderNotes(){if(!state.data)return;const entries=state.data.notes?.entries||[];const filtered=entries.filter(e=>(state.filter==='all'||e.class===state.filter)&&(!state.query||String(e.path).toLowerCase().includes(state.query)||className(e.class).includes(state.query)));const box=clear($('notes-table'));if(!filtered.length){box.append(node('div','empty','没有符合条件的目录'));return}const wrap=node('div','table-wrap'),table=node('table'),thead=node('thead'),hr=node('tr');for(const t of ['目录','类别','笔记/文件','状态','规则说明'])hr.append(node('th','',t));thead.append(hr);table.append(thead);const tb=node('tbody');for(const e of filtered){const tr=node('tr');tr.append(node('td','',e.path));const td=node('td');td.append(node('span','badge '+e.class,className(e.class)));tr.append(td,node('td','',fileCount(e)),node('td','',e.staging?'待归档':e.optional?'可选存在':e.class==='excluded'?'不入库':'已识别'),node('td','',e.reason||'继承第一层目录规则'));tb.append(tr)}table.append(tb);wrap.append(table);box.append(wrap)}
 function renderWarnings(){const box=clear($('notes-warnings'));for(const w of state.data.notes?.warnings||[])box.append(notice(typeof w==='string'?w:w.message||w.path));for(const p of state.data.notes?.rootFiles||[])box.append(notice(`未归档：${typeof p==='string'?p:p.path||p.name}`,'info'))}
 function renderHealth(){
@@ -1982,9 +2147,18 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     return properties
   }
   function parseProfileClassification(base = {}) {
+    const baseRules = Array.isArray(base.rules) ? base.rules : []
+    const byMatch = new Map(baseRules.map((rule) => [rule.match, rule]))
     const rules = profileLines('profile-classification').map((line) => {
       const parts = line.split('|').map((item) => item.trim())
       const rule = { match: parts[0] || '', class: parts[1] || 'note' }
+      const previous = byMatch.get(rule.match) || {}
+      if (previous.class === rule.class) {
+        if (previous.authority !== undefined) rule.authority = previous.authority
+        if (previous.freshnessDays !== undefined) rule.freshnessDays = previous.freshnessDays
+      }
+      if (parts[2] !== '') { const authority = Number(parts[2]); if (Number.isFinite(authority) && authority >= 0) rule.authority = authority }
+      if (parts[3] !== '') { const freshness = Number(parts[3]); if (Number.isFinite(freshness) && freshness >= 0) rule.freshnessDays = Math.round(freshness) }
       if (parts.includes('staging')) rule.staging = true
       if (parts.includes('optional')) rule.optional = true
       return rule
@@ -2072,10 +2246,28 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
         select.append(option)
       }
       profileFillForm(state.profile.bundle)
+      $('profile-edit-banner').hidden = !body.result.exists
+      $('profile-save').textContent = body.result.exists ? '保存修改（需强确认）' : '保存并完成初始化'
       await loadProfileModels()
       profileError('')
     } catch (e) { profileError(e.message) }
     finally { state.profile.loading = false }
+  }
+  async function bootstrapProfile() {
+    try {
+      const body = await dshApi('getProfile', {})
+      if (!body.ok || body.result?.exists) return
+      state.profile.editing = false
+      show('profile')
+    } catch { /* Profile 读取失败时留在首页，用户可稍后从设置进入 */ }
+  }
+  async function openProfileSettings() {
+    try {
+      const body = await dshApi('getProfile', {})
+      if (!body.ok) throw new Error(body.error || '读取知识库设定失败')
+      state.profile.editing = body.result.exists === true
+      show('profile')
+    } catch (e) { toast('打开知识库设定失败：' + e.message, 'err') }
   }
   async function useProfilePreset(id = $('profile-preset').value) {
     try {
@@ -2102,23 +2294,114 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
       profileError(e.message)
     }
   }
-  async function saveProfileSettings() {
-    const parsed = parseProfileForm()
-    if (!parsed.profile.name || !parsed.profile.domain) { $('profile-status').textContent = '名称和领域不能为空'; return }
-    if (!Object.keys(parsed.ontology.classes).length) { $('profile-status').textContent = '至少需要一个知识对象类型'; return }
-    if (!Object.keys(parsed.ontology.properties).length) { $('profile-status').textContent = '至少需要一个关系'; return }
+  function localProfileDiff(parsed) {
+    const previous = state.profile.bundle?.ontology || { classes: {}, properties: {} }
+    const next = parsed.ontology || { classes: {}, properties: {} }
+    const addedClasses = Object.keys(next.classes || {}).filter((name) => !(name in (previous.classes || {})))
+    const removedClasses = Object.keys(previous.classes || {}).filter((name) => !(name in (next.classes || {})))
+    const addedRelations = Object.keys(next.properties || {}).filter((name) => !(name in (previous.properties || {})))
+    const removedRelations = Object.keys(previous.properties || {}).filter((name) => !(name in (next.properties || {})))
+    const oldRules = state.profile.bundle?.notesPolicy?.rules || []
+    const nextRules = parsed.profile?.classification?.rules || []
+    return { addedClasses, removedClasses, addedRelations, removedRelations, rulesChanged: JSON.stringify(oldRules) !== JSON.stringify(nextRules) }
+  }
+  async function persistProfileSettings(parsed, confirmPhrase = '') {
     state.profile.saving = true
-    $('profile-status').textContent = '正在保存并完成初始化…'
+    $('profile-status').textContent = state.profile.bundle?.exists ? '正在校验并保存修改…' : '正在保存并完成初始化…'
     try {
-      const body = await dshApi('saveProfile', { profile: parsed.profile, ontology: parsed.ontology })
+      const body = await dshApi('saveProfile', { profile: parsed.profile, ontology: parsed.ontology, confirmPhrase })
       if (!body.ok) throw new Error(body.error || '保存失败')
       state.profile.bundle = body.result
+      state.profile.editing = false
       profileFillForm(body.result)
+      $('profile-edit-banner').hidden = true
+      $('profile-save').textContent = '保存修改（需强确认）'
       profileStatus(`已保存「${body.result.profile.name}」。之后摄入会使用这套领域规则。`)
       toast('知识库设定已保存。', 'ok')
       await loadProfile()
     } catch (e) { profileStatus('保存失败：' + e.message, true) }
     finally { state.profile.saving = false }
+  }
+  function openProfileGuard(parsed) {
+    if (state.profile.guardOpen) return
+    state.profile.guardOpen = true
+    const diff = localProfileDiff(parsed)
+    const mask = node('div', 'modal-mask')
+    const card = node('div', 'modal-card')
+    card.style.width = 'min(680px,94vw)'
+    const title = node('h3', '', '修改知识库设定')
+    const body = node('div')
+    const actions = node('div', 'settings-actions')
+    const cancel = node('button', 'btn', '取消')
+    const next = node('button', 'btn primary', '继续')
+    actions.append(cancel, next)
+    card.append(title, body, actions)
+    mask.append(card)
+    document.body.append(mask)
+    let step = 0
+    const close = () => { mask.remove(); state.profile.guardOpen = false }
+    const render = () => {
+      clear(body)
+      if (step === 0) {
+        const warning = node('div', 'notice error')
+        warning.style.color = '#b42318'
+        warning.style.fontWeight = '800'
+        warning.style.fontSize = '18px'
+        warning.textContent = '警告：接下来会修改知识对象、关系或目录分类规则。错误修改会让既有断言落到错误类型，甚至无法再摄入。'
+        body.append(warning, node('p', 'muted', '这不是普通设置。请确认你理解影响，再继续。'))
+        next.textContent = '查看差异'
+      } else if (step === 1) {
+        body.append(node('p', 'muted', '下面只列结构差异；保存后立即生效，并会重扫笔记。'))
+        const list = node('div', 'settings-current')
+        const lines = []
+        if (diff.addedClasses.length) lines.push('新增知识对象：' + diff.addedClasses.join('、'))
+        if (diff.removedClasses.length) lines.push('删除知识对象：' + diff.removedClasses.join('、'))
+        if (diff.addedRelations.length) lines.push('新增关系：' + diff.addedRelations.join('、'))
+        if (diff.removedRelations.length) lines.push('删除关系：' + diff.removedRelations.join('、'))
+        if (diff.rulesChanged) lines.push('目录分类规则有变化')
+        list.textContent = lines.length ? lines.join('\\n') : '没有可识别的结构差异（仍可能改了名称、说明或抽取规则）。'
+        list.style.whiteSpace = 'pre-wrap'
+        body.append(list)
+        next.textContent = '进入最终确认'
+      } else {
+        const phrase = node('div')
+        phrase.style.color = '#b42318'
+        phrase.style.fontWeight = '800'
+        phrase.style.fontSize = '18px'
+        phrase.style.lineHeight = '1.6'
+        phrase.textContent = PROFILE_EDIT_CONFIRM_PHRASE
+        const input = node('input', 'input')
+        input.id = 'profile-confirm-phrase'
+        input.style.width = '100%'
+        input.style.marginTop = '10px'
+        input.placeholder = '请逐字输入上面的确认句'
+        const hint = node('div', 'settings-status', '输入完全一致后，确认按钮才会亮起。')
+        next.textContent = '确认修改本体'
+        next.disabled = true
+        input.addEventListener('input', () => { next.disabled = input.value.trim() !== PROFILE_EDIT_CONFIRM_PHRASE })
+        body.append(node('p', 'muted', '最后一步：手敲确认句。'), phrase, input, hint)
+      }
+    }
+    cancel.addEventListener('click', close)
+    next.addEventListener('click', () => {
+      if (step < 2) { step += 1; render(); return }
+      const input = $('profile-confirm-phrase')
+      if (!input || input.value.trim() !== PROFILE_EDIT_CONFIRM_PHRASE) return
+      close()
+      persistProfileSettings(parsed, input.value.trim())
+    })
+    render()
+  }
+  async function saveProfileSettings() {
+    const parsed = parseProfileForm()
+    if (!parsed.profile.name || !parsed.profile.domain) { $('profile-status').textContent = '名称和领域不能为空'; return }
+    if (!Object.keys(parsed.ontology.classes).length) { $('profile-status').textContent = '至少需要一个知识对象类型'; return }
+    if (!Object.keys(parsed.ontology.properties).length) { $('profile-status').textContent = '至少需要一个关系'; return }
+    if (state.profile.bundle?.exists || state.profile.editing) {
+      openProfileGuard(parsed)
+      return
+    }
+    await persistProfileSettings(parsed)
   }
   function renderProfileTest(result) {
     const box = clear($('profile-test-result'))
@@ -2253,6 +2536,14 @@ function renderSettings(){
   panel.append(settingCard('主笔记复验周期（天）','note 类断言默认复验周期；到期只标待复验，不自动退休/删除。本体属性可声明 never 覆盖。',numberField('set-fresh-note',fresh.note,1,3650)))
   panel.append(settingCard('第三方文献复验周期（天）','literature 类断言默认复验周期；文献慢过期。',numberField('set-fresh-literature',fresh.literature,1,3650)))
   panel.append(settingCard('个人感悟复验周期（天）','reflection 类断言默认复验周期。',numberField('set-fresh-reflection',fresh.reflection,1,3650)))
+  const profileCard=node('div','card settings-wide')
+  profileCard.append(node('h3','','知识库设定（高级）'))
+  profileCard.append(node('p','desc','首次初始化时自动出现；之后不再占用主导航。修改知识对象、关系或分类规则会触发警告、差异与手敲确认句。'))
+  const profileButton=node('button','btn','打开知识库设定（高级）')
+  profileButton.id='settings-profile'
+  profileButton.addEventListener('click',openProfileSettings)
+  profileCard.append(profileButton)
+  panel.append(profileCard)
   $('settings-save').disabled=state.settings.saving
 }
 function studioToken(){return new URLSearchParams(location.search).get('token')||''}
@@ -2280,8 +2571,13 @@ async function saveSettings(){
 }
 $('settings-save').addEventListener('click',saveSettings)
 $('settings-reload').addEventListener('click',()=>{ $('settings-status').classList.remove('error');loadSettings(true) })
+$('notes-rules-add').addEventListener('click',()=>{ $('notes-rules-rows').append(notesRuleRow()) })
+$('notes-rules-preview').addEventListener('click',previewNotesRules)
+$('notes-rules-agent').addEventListener('click',agentNotesRules)
+$('notes-rules-save').addEventListener('click',saveNotesRules)
+$('notes-rules-model').addEventListener('change',()=>{ if($('notes-rules-model').value) localStorage.setItem('llm-wiki-notes-rules-model',$('notes-rules-model').value) })
 function renderAll(){show(state.view);renderStats();renderHome();renderWarnings();renderNotes();renderHealth()}
-async function load(){$('main').classList.add('loading');clear($('error'));try{const r=await fetch('studio-data'+location.search,{cache:'no-store'});const body=await r.json();if(!body.ok)throw new Error(body.error||'读取失败');state.data=body.result;renderAll();if(state.view==='settings')loadSettings(true)}catch(e){$('error').append(notice(e.message+'。请从 DSH 的“打开 Wiki Studio”重新进入。','error'))}finally{$('main').classList.remove('loading')}}
+async function load(){$('main').classList.add('loading');clear($('error'));try{const r=await fetch('studio-data'+location.search,{cache:'no-store'});const body=await r.json();if(!body.ok)throw new Error(body.error||'读取失败');state.data=body.result;renderAll();if(state.view==='settings')loadSettings(true);await bootstrapProfile()}catch(e){$('error').append(notice(e.message+'。请从 DSH 的“打开 Wiki Studio”重新进入。','error'))}finally{$('main').classList.remove('loading')}}
 load()
 resumeNoteSync()
 </script>

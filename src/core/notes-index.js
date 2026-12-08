@@ -170,6 +170,8 @@ export function renameNotePath(vaultRoot, reference, newPath, options = {}) {
   const policy = options.policy ?? defaultNotesPolicy()
   const classification = classifyNotesPath(nextPath, policy)
   record.class = classification.class
+  record.authority = classification.authority
+  record.freshnessDays = classification.freshnessDays
   record.staging = classification.staging
   record.optional = classification.optional
   record.status = options.status ?? 'dirty'
@@ -293,6 +295,8 @@ export function reconcileNotesIndex(vaultRoot, classification = null, options = 
         path: candidate.relative,
         pathHistory: [candidate.relative],
         class: candidate.file.class,
+        authority: candidate.file.authority,
+        freshnessDays: candidate.file.freshnessDays,
         maintainer: 'agent',
         bodyHash,
         managedHash,
@@ -313,10 +317,13 @@ export function reconcileNotesIndex(vaultRoot, classification = null, options = 
     const bodyChanged = record.bodyHash !== bodyHash
     const pathChanged = previousPath !== candidate.relative
     const classChanged = record.class !== candidate.file.class
+    const metadataChanged = record.authority !== candidate.file.authority || record.freshnessDays !== candidate.file.freshnessDays
 
     record.path = candidate.relative
     record.pathHistory = [...new Set([...(record.pathHistory ?? []), previousPath, candidate.relative].filter(Boolean))]
     record.class = candidate.file.class
+    record.authority = candidate.file.authority
+    record.freshnessDays = candidate.file.freshnessDays
     record.staging = candidate.file.staging === true
     record.optional = candidate.file.optional === true
     record.maintainer = 'agent'
@@ -329,7 +336,7 @@ export function reconcileNotesIndex(vaultRoot, classification = null, options = 
     } else if (previousStatus === 'detached' || previousStatus === 'conflict') {
       // 冲突需显式解决；detached 笔记重新出现时重新进入 dirty。
       record.status = previousStatus === 'detached' ? 'dirty' : 'conflict'
-    } else if (bodyChanged || pathChanged || classChanged) {
+    } else if (bodyChanged || pathChanged || classChanged || metadataChanged) {
       record.status = 'dirty'
     }
     if (record.status !== 'detached') delete record.detachedAt

@@ -31,12 +31,14 @@ import {
   normalizeOntology,
   normalizeProfile,
   parseProfileJson,
+  PROFILE_EDIT_CONFIRM_PHRASE,
   PROFILE_PRESETS,
   profileBundle,
   profileDiffSummary,
   profilePromptContext,
   readProfile,
 } from './src/core/profile.js'
+import { classifyNotesTree, normalizeNotesPolicy } from './src/core/notes-policy.js'
 import {
   buildUnknownMap,
   saveSemanticGapScan,
@@ -181,6 +183,15 @@ function defaultModelFor() {
 function pickModel(input) {
   if (input?.provider && input?.model) return { provider: input.provider, model: input.model }
   return defaultModelFor()
+}
+
+/** Agent 草案只接受一个 JSON 对象；允许代码块和前后说明。 */
+function parseJsonObjectLoose(text) {
+  const raw = String(text ?? '').trim()
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON 对象')
+  return JSON.parse(raw.slice(start, end + 1))
 }
 
 /**
@@ -2280,6 +2291,7 @@ export async function handleApi(ctx, action, payload) {
       return {
         ...bundle,
         profile: bundle.profile ?? defaultProfile('generic'),
+        confirmPhraseRequired: bundle.exists,
         presets: PROFILE_PRESETS.map((preset) => ({ id: preset.id, label: preset.label, description: preset.description })),
       }
     }
@@ -2290,6 +2302,10 @@ export async function handleApi(ctx, action, payload) {
     }
     case 'saveProfile': {
       const vault = requireVault(ctx)
+      const existing = readProfile(vault)
+      if (existing && String(payload?.confirmPhrase ?? '').trim() !== PROFILE_EDIT_CONFIRM_PHRASE) {
+        throw new Error('修改已有知识库设定需要完成警告、差异与确认句三步')
+      }
       const wiki = new Wiki(vault)
       const result = await applyProfileBundle(wiki, {
         profile: { ...payload?.profile, onboarding: { completed: true } },
@@ -2351,6 +2367,75 @@ export async function handleApi(ctx, action, payload) {
         ...draft,
         diff: profileDiffSummary(bundle.profile ?? defaultProfile('generic'), draft.profile, bundle.ontology, draft.ontology),
       }
+    }
+    case 'notesRulesPreview': {
+      const vault = requireVault(ctx)
+      const policy = normalizeNotesPolicy(payload?.policy ?? {})
+      const classification = classifyNotesTree(path.join(vault, 'notes'), policy)
+      return { policy, classification }
+    }
+    case 'notesRulesDraft': {
+      const vault = requireVault(ctx)
+      if (!ctx.llm) throw new Error('DSH LLM 服务不可用，无法生成目录规则草案')
+      const bundle = profileBundle(vault)
+      const notesRoot = path.join(vault, 'notes')
+      const directories = []
+      if (fs.existsSync(notesRoot)) {
+        for (const entry of fs.readdirSync(notesRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name.startsWith('@')) continue
+          let files = 0
+          const walk = (directory) => {
+            for (const child of fs.readdirSync(directory, { withFileTypes: true })) {
+              if (child.isDirectory()) walk(path.join(directory, child.name))
+              else if (child.name.toLowerCase().endsWith('.md')) files += 1
+            }
+          }
+          try { walk(path.join(notesRoot, entry.name)) } catch { /* 读不到的目录只跳过计数 */ }
+          directories.push({ name: entry.name, files })
+        }
+      }
+      const current = bundle.notesPolicy
+      const system = [
+        '你是本地知识库的目录分类助手。只根据目录名和文件数量建议规则，不读取笔记正文。',
+        '只输出一个 JSON 对象，不要解释性前后缀。格式：',
+        '{"default":"note","rules":[{"match":"项目-*","class":"note","authority":0.6,"freshnessDays":365}],"explanation":"一句中文说明"}',
+        'match 只匹配 notes/ 第一层目录，支持 * 和 ?。class 可用 note/literature/reflection/technical/excluded。',
+        'authority 为来源权重（0–2），freshnessDays 为复验天数（0–3650，0 表示不设周期）。',
+        '不要修改本体，不要写文件；只给候选规则。',
+      ].join('\n')
+      const user = [
+        `当前默认类别：${current.default}`,
+        `当前规则：${JSON.stringify(current.rules.slice(0, 30))}`,
+        `目录：${JSON.stringify(directories.slice(0, 80))}`,
+      ].join('\n')
+      const chat = makeChatLlm(ctx, { model: pickModel(payload), purpose: 'wiki-notes-rules-draft' })
+      const response = await chat({ system, user, maxTokens: 2400 })
+      const parsed = parseJsonObjectLoose(response?.text)
+      const policy = normalizeNotesPolicy({
+        ...current,
+        default: parsed.default === 'exclude' ? 'exclude' : 'note',
+        rules: Array.isArray(parsed.rules) ? parsed.rules.slice(0, 30) : current.rules,
+      })
+      return {
+        policy,
+        explanation: String(parsed.explanation ?? '').slice(0, 1000),
+        directories,
+        tokens: { prompt: response?.promptTokens ?? 0, completion: response?.completionTokens ?? 0 },
+      }
+    }
+    case 'saveNotesRules': {
+      const vault = requireVault(ctx)
+      const bundle = profileBundle(vault)
+      if (!bundle.exists) throw new Error('先完成知识库设定，再保存目录规则')
+      const policy = normalizeNotesPolicy(payload?.policy ?? payload)
+      const wiki = new Wiki(vault)
+      await applyProfileBundle(wiki, {
+        profile: { ...bundle.profile, classification: policy },
+        ontology: bundle.ontology,
+        overwritePurpose: false,
+      })
+      try { reconcileNotes(vault) } catch { /* 下一次结构扫描会修复索引 */ }
+      return { ...profileBundle(vault), policy, saved: true }
     }
     case 'getConfig': {
       const cfg = readPluginConfig()

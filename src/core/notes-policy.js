@@ -54,6 +54,16 @@ export function normalizeNotesPolicy(input = {}) {
         match: String(rule.match ?? ''),
         class: String(rule.class ?? 'excluded'),
       }
+      if (rule.authority !== undefined) {
+        const authority = Number(rule.authority)
+        if (Number.isFinite(authority) && authority >= 0) normalized.authority = authority
+        else delete normalized.authority
+      }
+      if (rule.freshnessDays !== undefined) {
+        const freshnessDays = Number(rule.freshnessDays)
+        if (Number.isFinite(freshnessDays) && freshnessDays >= 0) normalized.freshnessDays = Math.round(freshnessDays)
+        else delete normalized.freshnessDays
+      }
       if (Object.hasOwn(rule, 'staging')) normalized.staging = rule.staging === true
       if (Object.hasOwn(rule, 'optional')) normalized.optional = rule.optional === true
       return normalized
@@ -68,6 +78,8 @@ export function stringifyNotesPolicy(policy) {
   const normalized = normalizeNotesPolicy(policy)
   const rules = normalized.rules.map((rule) => {
     const fields = [`match: ${JSON.stringify(rule.match)}`, `class: ${JSON.stringify(rule.class)}`]
+    if (rule.authority !== undefined) fields.push(`authority: ${rule.authority}`)
+    if (rule.freshnessDays !== undefined) fields.push(`freshnessDays: ${rule.freshnessDays}`)
     if (rule.staging) fields.push('staging: true')
     if (rule.optional) fields.push('optional: true')
     if (rule.reason) fields.push(`reason: ${JSON.stringify(rule.reason)}`)
@@ -127,14 +139,23 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** 仅匹配第一层目录名；末尾斜杠只用于表示精确目录规则。 */
+/** 仅匹配第一层目录名；支持 * / ?，末尾斜杠只用于表示目录。 */
 export function matchesNotesRule(folderName, match) {
-  const pattern = String(match ?? '')
+  const pattern = String(match ?? '').replace(/\/+$/, '')
   if (!pattern) return false
-  const exactDirectory = pattern.endsWith('/') && !pattern.slice(0, -1).includes('*')
-  const normalized = exactDirectory ? pattern.slice(0, -1) : pattern
-  const expression = `^${normalized.split('*').map(escapeRegExp).join('.*')}$`
-  return new RegExp(expression, 'u').test(folderName)
+  let expression = ''
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index]
+    if (char === '*') {
+      if (pattern[index + 1] === '*') index += 1
+      expression += '.*'
+    } else if (char === '?') {
+      expression += '.'
+    } else {
+      expression += escapeRegExp(char)
+    }
+  }
+  return new RegExp(`^${expression}$`, 'u').test(folderName)
 }
 
 /** 返回第一层目录命中的规则；未命中由调用方按默认排除处理。 */
@@ -172,9 +193,19 @@ export function classifyNotesPath(notePath, policy = defaultNotesPolicy()) {
   const result = resultFromRule(relativePath, rule)
   if (!rule) result.class = normalizedPolicy.default === 'exclude' ? 'excluded' : String(normalizedPolicy.default)
 
+  const classDef = normalizedPolicy.classes[result.class] ?? { authority: 1, freshnessDays: 180 }
+  const authority = rule?.authority ?? classDef.authority
+  const freshnessDays = rule?.freshnessDays ?? classDef.freshnessDays
+  if (Number.isFinite(Number(authority))) result.authority = Number(authority)
+  if (Number.isFinite(Number(freshnessDays))) result.freshnessDays = Number(freshnessDays)
+  if (result.class === 'excluded') {
+    result.authority = 0
+    result.freshnessDays = 0
+  }
+
   // 第一层自身的 @/. 已由规则处理；这里只检查其下方的路径段。
   if (parts.slice(1).some((segment) => segment.startsWith('.') || segment.startsWith('@'))) {
-    return { ...result, class: 'excluded', staging: false, optional: false, reason: 'hidden-path' }
+    return { ...result, class: 'excluded', authority: 0, freshnessDays: 0, staging: false, optional: false, reason: 'hidden-path' }
   }
   return result
 }
@@ -257,6 +288,8 @@ export function classifyNotesTree(notesRoot, policy = defaultNotesPolicy()) {
       const file = {
         path: relativePath,
         class: inherited.class,
+        authority: inherited.authority,
+        freshnessDays: inherited.freshnessDays,
         staging: inherited.staging,
         optional: inherited.optional,
         reason: 'inherited',

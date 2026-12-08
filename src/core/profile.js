@@ -11,6 +11,7 @@ import { writeSchema } from './schema-gen.js'
 export const PROFILE_SCHEMA = 'llm-wiki-profile'
 export const PROFILE_VERSION = 1
 export const PROFILE_FILE = '.wiki/profile.json'
+export const PROFILE_EDIT_CONFIRM_PHRASE = '我已知且确认修改本体规则所可能导致的潜在影响和风险'
 
 function profilePath(vaultRoot) {
   return path.join(vaultRoot, ...PROFILE_FILE.split('/'))

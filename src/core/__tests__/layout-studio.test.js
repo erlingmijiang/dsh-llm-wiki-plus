@@ -61,13 +61,13 @@ test('sources 嵌套证据：basename 能找到内容寻址副本', () => {
 
 test('Studio 页面：轻入口、分类、健康、引导和图谱路由标记齐全', () => {
   const html = renderStudioPage()
-  for (const marker of ['LLM Wiki', '笔记与分类', '同步健康', '新手引导', '人工审阅', 'review-list', 'onto-proposals', 'vault-card', 'studio-data', 'studio-settings', 'studio-ingest', 'candidate-list', '开始批量摄入', 'set-model', '默认摄入模型', 'sync-dirty', 'changes-list', 'set-watch-notes', 'set-auto-ingest-save', '/__dsh-llm-wiki/graph', 'Obsidian 只挂载 notes/', '知识库设定', 'profile-preset', 'profile-name', 'profile-classes', 'profile-relations', 'profile-generate', 'profile-model', 'profile-test', 'profile-save', 'getProfile', 'profileDraft', 'profileTestExtract', '知识空缺', '深入研究', 'unknownMap', 'unknownRefresh', 'unknownScan', 'unknownResearch', 'unknown-questions', 'unknown-structural', 'unknown-semantic', '扩展知识边界', 'unknown-expand-mode', 'unknown-expand-max', 'unknown-expand-depth', 'unknownExpansion', 'unknownExpand', 'unknownExpansionConfig', 'questionId: task.questionId', 'gapIds: task.gapIds']) {
+  for (const marker of ['LLM Wiki', '笔记与分类', '同步健康', '新手引导', '人工审阅', 'review-list', 'onto-proposals', 'vault-card', 'studio-data', 'studio-settings', 'studio-ingest', 'candidate-list', '开始批量摄入', 'set-model', '默认摄入模型', 'sync-dirty', 'changes-list', 'set-watch-notes', 'set-auto-ingest-save', '/__dsh-llm-wiki/graph', 'Obsidian 只挂载 notes/', '知识库设定（高级）', 'settings-profile', 'profile-edit-banner', 'profile-preset', 'profile-name', 'profile-classes', 'profile-relations', 'profile-generate', 'profile-model', 'profile-test', 'profile-save', 'getProfile', 'profileDraft', 'profileTestExtract', 'notes-rules-rows', 'notes-rules-agent', 'notes-rules-save', 'notesRulesDraft', 'saveNotesRules', 'notesRulesPreview', '我已知且确认修改本体规则所可能导致的潜在影响和风险', '知识空缺', '深入研究', 'unknownMap', 'unknownRefresh', 'unknownScan', 'unknownResearch', 'unknown-questions', 'unknown-structural', 'unknown-semantic', '扩展知识边界', 'unknown-expand-mode', 'unknown-expand-max', 'unknown-expand-depth', 'unknownExpansion', 'unknownExpand', 'unknownExpansionConfig', 'questionId: task.questionId', 'gapIds: task.gapIds']) {
     assert.ok(html.includes(marker), marker)
   }
   const nav = html.match(/<nav class="nav" id="nav">([\s\S]*?)<\/nav>/)?.[1]
   assert.ok(nav, '左侧导航必须存在')
   const navLabels = Array.from(nav.matchAll(/<button data-view="[^"]+"[^>]*>([^<]+)<\/button>/g), (match) => match[1])
-  assert.deepEqual(navLabels, ['首页', '＋ 开始摄入', '知识库设定', '知识空缺', '深入研究', '人工审阅', '同步健康', '笔记与分类', '主题导航', '新手引导', '⚙ 设置'])
+  assert.deepEqual(navLabels, ['首页', '＋ 开始摄入', '知识空缺', '深入研究', '人工审阅', '同步健康', '笔记与分类', '主题导航', '新手引导', '⚙ 设置'])
   const vaultIndex = html.indexOf('id="vault-card"')
   const credentialsIndex = html.indexOf('id="cred-card"')
   const settingsIndex = html.indexOf('id="settings-panel"')

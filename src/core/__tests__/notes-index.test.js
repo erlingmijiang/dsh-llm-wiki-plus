@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { classifyNotesTree, loadNotesPolicy } from '../notes-policy.js'
+import { classifyNotesTree, defaultNotesPolicy, loadNotesPolicy, normalizeNotesPolicy } from '../notes-policy.js'
 import {
   detachNote,
   getNote,
@@ -165,6 +165,22 @@ test('改名后旧证据 src 通过 pathHistory 解析到当前文件，不改�
   renameNotePath(data.vaultRoot, id, nextPath)
   fs.renameSync(oldPath, path.join(data.vaultRoot, nextPath))
   assert.equal(findEvidenceSource(data.vaultRoot, 'notes/【Agent】智能体/old.md'), nextPath)
+})
+
+test('目录规则覆盖的权威度/新鲜度写入笔记索引', (t) => {
+  const data = fixture(t)
+  write(data, '项目-Alpha/方案.md', '# 方案\n')
+  const policy = normalizeNotesPolicy({
+    ...defaultNotesPolicy(),
+    default: 'note',
+    rules: [{ match: '项目-*', class: 'note', authority: 0.6, freshnessDays: 365 }],
+  })
+  const result = reconcileNotesIndex(data.vaultRoot, null, { policy })
+  const note = listNotes(data.vaultRoot)[0]
+  assert.equal(result.notes.length, 1)
+  assert.equal(note.class, 'note')
+  assert.equal(note.authority, 0.6)
+  assert.equal(note.freshnessDays, 365)
 })
 
 test('显式改名和 detach 只修改库内索引，不移动或删除真实笔记', (t) => {
