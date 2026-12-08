@@ -301,16 +301,20 @@ export function classifyNotesTree(notesRoot, policy = defaultNotesPolicy()) {
       files: [],
     }
     if (!classification.matched) {
-      entry.class = 'excluded'
-      entry.reason = 'unmatched'
-      unmatched.push(item.name)
-      if (normalizedPolicy.warnOnUnmatched) {
-        warnings.push({
-          code: 'UNMATCHED_DIRECTORY',
-          path: item.name,
-          reason: 'unmatched',
-          message: `未分类目录 ${item.name}/ 默认排除；请添加【、=、(、。等前缀`,
-        })
+      if (classification.class === 'excluded') {
+        entry.class = 'excluded'
+        entry.reason = 'unmatched'
+        unmatched.push(item.name)
+        if (normalizedPolicy.warnOnUnmatched) {
+          warnings.push({
+            code: 'UNMATCHED_DIRECTORY',
+            path: item.name,
+            reason: 'unmatched',
+            message: `未分类目录 ${item.name}/ 默认排除；请添加规则或把 default 改为 note`,
+          })
+        }
+      } else {
+        entry.reason = 'default-class'
       }
     }
     entries.push(entry)

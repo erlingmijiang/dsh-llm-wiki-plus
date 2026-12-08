@@ -43,6 +43,7 @@
   <nav class="nav" id="nav">
     <button data-view="home" class="active">首页</button>
     <button data-view="ingest">＋ 开始摄入</button>
+    <button data-view="profile">知识库设定</button>
     <button data-view="unknown">知识空缺</button>
     <button data-view="research">深入研究</button>
     <button data-view="manage">人工审阅</button>
@@ -76,6 +77,47 @@
         <div class="section card" id="needs-card" hidden><h2>需要先转换 <button class="btn" id="needs-convert-all" style="margin-left:8px">全部自动转换</button></h2><p class="sub">PDF/PPTX/DOCX/EPUB 由插件内子智能体一键转换（不创建 DSH 会话、不占子代理）；图片仍需对话 Agent 视觉转换。</p><div class="needs-list" id="needs-list"></div></div>
       </div>
       <div class="card"><div class="job-head"><strong>摄入队列</strong><span class="sp"></span><button class="btn" id="jobs-refresh">刷新进度</button><button class="btn" id="jobs-clear">清理已结束</button></div><div id="jobs-list"><div class="empty">还没有摄入任务</div></div></div>
+    </div>
+  </section>
+  <section class="view" id="view-profile">
+    <div class="hero"><div><h2>先告诉知识库：这是什么领域</h2><p>知识库不是只能装一种内容。用向导定义这个库的领域、知识对象、关系和抽取规则，之后所有摄入与检索都按这套设定工作。第一次使用建议先完成这一步。</p></div><span class="badge" id="profile-state">未初始化</span></div>
+    <div id="profile-error"></div>
+    <div class="section card">
+      <h2>1. 这个库要解决什么问题</h2>
+      <div class="settings-grid">
+        <div class="setting-row"><label for="profile-preset">从预设开始</label><div class="desc">先选一个接近的模板，再改；也可以从空白通用库开始。</div><select id="profile-preset"></select></div>
+        <div class="setting-row"><label for="profile-name">知识库名称</label><input id="profile-name" class="input" placeholder="例如：我的咖啡笔记"></div>
+        <div class="setting-row"><label for="profile-domain">领域</label><input id="profile-domain" class="input" placeholder="例如：咖啡冲煮、个人理财、临床护理"></div>
+        <div class="setting-row"><label for="profile-language">语言</label><select id="profile-language" class="select"><option value="zh-CN">中文</option><option value="en">English</option></select></div>
+      </div>
+      <div class="setting-row" style="margin-top:12px"><label for="profile-purpose">这个库要帮你做什么</label><textarea id="profile-purpose" class="input" rows="3" style="width:100%;resize:vertical"></textarea></div>
+      <div class="setting-row" style="margin-top:12px"><label for="profile-description">一句话说明</label><textarea id="profile-description" class="input" rows="2" style="width:100%;resize:vertical"></textarea></div>
+      <div class="settings-actions"><button class="btn" id="profile-load-preset">载入预设</button><button class="btn" id="profile-use-sample">填入咖啡示例</button><span class="muted" style="align-self:center">示例不会写入资料，只用于预览</span></div>
+      <div class="card" style="margin-top:14px;background:#f8faff"><h3 style="margin:0 0 6px;font-size:14px">不会写本体？直接描述给 Agent</h3><p class="sub" style="margin-bottom:8px">例如：“我要整理手冲咖啡，关注豆子、研磨度、水温、粉水比和风味之间的关系。”</p><div class="toolbar"><textarea id="profile-description-input" class="input" rows="2" placeholder="用自然语言描述你的领域、对象和关系…" style="flex:1;min-width:240px;resize:vertical"></textarea><button class="btn primary" id="profile-generate">生成草案</button></div><div class="settings-status" id="profile-draft-status"></div><div id="profile-diff"></div></div>
+    </div>
+    <div class="section card">
+      <h2>2. 知识对象与关系</h2>
+      <p class="sub">对象是“这个领域里有什么”，关系是“它们之间如何连接”。高级概念收在这里，不需要先学本体术语。</p>
+      <div class="settings-grid">
+        <div class="setting-row"><label for="profile-classes">知识对象类型（每行：名称 | 父类 | 说明）</label><textarea id="profile-classes" class="input" rows="8" style="width:100%;resize:vertical"></textarea></div>
+        <div class="setting-row"><label for="profile-relations">关系（每行：名称 | 主语类型（逗号分隔） | 宾语类型 | supersede/coexist | 可选：transitive,symmetric,inverse=xxx）</label><textarea id="profile-relations" class="input" rows="8" style="width:100%;resize:vertical"></textarea></div>
+      </div>
+      <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">高级：抽取规则与分类规则</summary>
+        <div class="settings-grid" style="margin-top:10px">
+          <div class="setting-row"><label for="profile-instructions">领域抽取规则</label><textarea id="profile-instructions" class="input" rows="5" style="width:100%;resize:vertical"></textarea></div>
+          <div class="setting-row"><label for="profile-classification">目录分类（每行：匹配 | 类别）</label><textarea id="profile-classification" class="input" rows="5" style="width:100%;resize:vertical"></textarea></div>
+        </div>
+      </details>
+      <div class="settings-actions"><button class="btn primary" id="profile-save">保存并完成初始化</button><button class="btn" id="profile-export">导出 Profile</button><label class="btn" style="margin:0;cursor:pointer">导入 Profile<input id="profile-import" type="file" accept="application/json,.json" hidden></label></div>
+      <div class="settings-status" id="profile-status" role="status"></div>
+    </div>
+    <div class="section card">
+      <h2>3. 试抽取：先看它能不能读懂你的资料</h2>
+      <p class="sub">使用当前表单里的设定调用一次模型，只返回预览，不写入任何断言。</p>
+      <textarea id="profile-sample" class="input" rows="6" style="width:100%;resize:vertical" placeholder="粘贴一小段你的笔记，或点击上方「填入咖啡示例」"></textarea>
+      <div class="toolbar"><label class="research-field" for="profile-model"><span>用于草案/试抽取的模型</span><select class="select" id="profile-model" style="min-width:260px"></select></label><span class="muted" style="align-self:center">若模型只输出推理、没有正文，换一个非推理模型</span></div>
+      <div class="settings-actions"><button class="btn" id="profile-test">试抽取</button><span class="muted" id="profile-test-hint" style="align-self:center">需要模型调用，不会写入知识库</span></div>
+      <div class="settings-status" id="profile-test-status"></div><div class="kh-list" id="profile-test-result" style="max-height:320px"></div>
     </div>
   </section>
   <section class="view" id="view-notes">
@@ -217,13 +259,13 @@
 </main>
 </div>
 <script>
-const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
+const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
 const $=id=>document.getElementById(id)
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild);return n}
-const titles={home:['知识库首页','笔记、证据与当前状态'],ingest:['开始摄入','选择文件、模型并跟踪后台队列'],notes:['笔记与分类','按第一层文件夹前缀识别，不按文件名猜测'],health:['同步健康','知道哪里落后，避免版本悄悄分叉'],nav:['主题导航','主题树、技能包与压缩提案——都是可重建派生物'],research:['深入研究','DSH 自带检索优先，外部引擎按 key 降级；深研报告只作不可信证据'],unknown:['知识空缺','从未知问题到研究、审阅与证据覆盖的可追踪地图'],help:['新手引导','先会用，再逐步了解断言与本体'],manage:['人工审阅','人工审批审阅队列与本体提案'],settings:['设置','更换摄入模型，并管理检索、图谱与队列']}
+const titles={home:['知识库首页','笔记、证据与当前状态'],ingest:['开始摄入','选择文件、模型并跟踪后台队列'],notes:['笔记与分类','按第一层文件夹前缀识别，不按文件名猜测'],health:['同步健康','知道哪里落后，避免版本悄悄分叉'],nav:['主题导航','主题树、技能包与压缩提案——都是可重建派生物'],research:['深入研究','DSH 自带检索优先，外部引擎按 key 降级；深研报告只作不可信证据'],profile:['知识库设定','用向导定义领域、知识对象、关系和抽取规则'],unknown:['知识空缺','从未知问题到研究、审阅与证据覆盖的可追踪地图'],help:['新手引导','先会用，再逐步了解断言与本体'],manage:['人工审阅','人工审批审阅队列与本体提案'],settings:['设置','更换摄入模型，并管理检索、图谱与队列']}
 const requestedView=new URLSearchParams(location.search).get('view');if(titles[requestedView])state.view=requestedView
-function show(view){if(view!=='unknown')stopUnknownPoll();state.view=view;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('title').textContent=titles[view][0];$('subtitle').textContent=titles[view][1];if(view==='settings'){loadSettings();loadCredentials()};if(view==='ingest')loadIntake();if(view==='manage')loadManage();if(view==='nav')loadNav();if(view==='health')loadEvolution();if(view==='research')loadResearch();if(view==='unknown'){loadUnknown();loadUnknownExpansion()}}
+function show(view){if(view!=='unknown')stopUnknownPoll();state.view=view;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('title').textContent=titles[view][0];$('subtitle').textContent=titles[view][1];if(view==='settings'){loadSettings();loadCredentials()};if(view==='ingest')loadIntake();if(view==='profile')loadProfile();if(view==='manage')loadManage();if(view==='nav')loadNav();if(view==='health')loadEvolution();if(view==='research')loadResearch();if(view==='unknown'){loadUnknown();loadUnknownExpansion()}}
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)))
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)))
 $('refresh').addEventListener('click',load)
@@ -1871,6 +1913,276 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     })
   })
   $('manage-refresh').addEventListener('click', loadManage)
+
+  // ── 知识库设定（Profile / 初始化向导）──
+  const COFFEE_SAMPLE = `手冲咖啡常用的粉水比是 1:15。水温 90–93°C 时，浅烘豆的果酸更明亮；水温过高会让苦味更明显。研磨度越细，萃取越快，但过细容易堵塞滤杯并带来涩感。V60 滤杯常用中细研磨，搭配 15g 粉、225g 水，总时长约 2 分 30 秒。`
+  function profileStatus(text, isError = false) {
+    const el = $('profile-status')
+    el.textContent = text || ''
+    el.classList.toggle('error', isError)
+  }
+  function profileError(message) {
+    const box = clear($('profile-error'))
+    if (message) box.append(notice(message, 'error'))
+  }
+  function profileText(id) { return String($(id).value ?? '').trim() }
+  function profileLines(id) {
+    return profileText(id).split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  }
+  function profileFillForm(bundle) {
+    const profile = bundle?.profile || {}
+    const ontology = bundle?.ontology || { classes: {}, properties: {} }
+    $('profile-name').value = profile.name || ''
+    $('profile-domain').value = profile.domain || ''
+    $('profile-purpose').value = profile.purpose || ''
+    $('profile-description').value = profile.description || ''
+    $('profile-language').value = profile.language || 'zh-CN'
+    $('profile-instructions').value = profile.extraction?.instructions || ''
+    $('profile-classes').value = Object.entries(ontology.classes || {})
+      .map(([name, def]) => [name, def.parent || '', def.doc || ''].join(' | ')).join('\n')
+    $('profile-relations').value = Object.entries(ontology.properties || {})
+      .map(([name, def]) => {
+        const flags = [def.transitive ? 'transitive' : '', def.symmetric ? 'symmetric' : '', def.inverse ? `inverse=${def.inverse}` : ''].filter(Boolean).join(',')
+        return `${name} | ${(def.domain || []).join(',')} | ${(def.range || []).join(',')} | ${def.conflict || 'supersede'} | ${flags}`
+      }).join('\n')
+    $('profile-classification').value = (bundle?.notesPolicy?.rules || profile.classification?.rules || [])
+      .map((rule) => `${rule.match} | ${rule.class}${rule.staging ? ' | staging' : ''}${rule.optional ? ' | optional' : ''}`).join('\n')
+    $('profile-state').textContent = profile.onboarding?.completed ? '已初始化' : (bundle?.exists ? '待完成初始化' : '未初始化')
+    $('profile-state').className = 'badge ' + (profile.onboarding?.completed ? 'literature' : '')
+  }
+  function parseProfileClasses() {
+    const classes = {}
+    for (const line of profileLines('profile-classes')) {
+      const [rawName, rawParent, ...rest] = line.split('|').map((item) => item.trim())
+      if (!rawName) continue
+      classes[rawName] = { parent: rawParent || null }
+      const doc = rest.join('|').trim()
+      if (doc) classes[rawName].doc = doc
+    }
+    return classes
+  }
+  function parseProfileRelations() {
+    const properties = {}
+    for (const line of profileLines('profile-relations')) {
+      const parts = line.split('|').map((item) => item.trim())
+      if (!parts[0]) continue
+      const [name, domain, range, conflict, flags = ''] = parts
+      const def = {
+        domain: domain ? domain.split(',').map((x) => x.trim()).filter(Boolean) : [],
+        range: range ? range.split(',').map((x) => x.trim()).filter(Boolean) : [],
+        conflict: conflict === 'coexist' ? 'coexist' : 'supersede',
+      }
+      for (const flag of flags.split(',').map((x) => x.trim()).filter(Boolean)) {
+        if (flag === 'transitive') def.transitive = true
+        else if (flag === 'symmetric') def.symmetric = true
+        else if (flag.startsWith('inverse=')) def.inverse = flag.slice('inverse='.length)
+      }
+      properties[name] = def
+    }
+    return properties
+  }
+  function parseProfileClassification(base = {}) {
+    const rules = profileLines('profile-classification').map((line) => {
+      const parts = line.split('|').map((item) => item.trim())
+      const rule = { match: parts[0] || '', class: parts[1] || 'note' }
+      if (parts.includes('staging')) rule.staging = true
+      if (parts.includes('optional')) rule.optional = true
+      return rule
+    }).filter((rule) => rule.match)
+    return { ...base, default: base.default || 'note', rules: rules.length ? rules : base.rules }
+  }
+  function parseProfileForm() {
+    const current = state.profile.bundle || {}
+    const profile = current.profile || {}
+    const ontology = current.ontology || {}
+    return {
+      profile: {
+        ...profile,
+        name: profileText('profile-name'),
+        domain: profileText('profile-domain'),
+        purpose: profileText('profile-purpose'),
+        description: profileText('profile-description'),
+        language: profileText('profile-language') || 'zh-CN',
+        preset: profile.preset || 'custom',
+        classification: parseProfileClassification(current.notesPolicy || profile.classification),
+        extraction: {
+          ...(profile.extraction || {}),
+          instructions: profileText('profile-instructions'),
+          maxClaimsPerChunk: profile.extraction?.maxClaimsPerChunk ?? 12,
+        },
+        onboarding: { completed: true },
+      },
+      ontology: {
+        version: ontology.version || 1,
+        classes: parseProfileClasses(),
+        properties: parseProfileRelations(),
+        invariants: ontology.invariants || [],
+      },
+    }
+  }
+  function renderProfileDiff(diff, explanation) {
+    const box = clear($('profile-diff'))
+    if (!diff) return
+    const parts = []
+    if (diff.domainChanged) parts.push('领域已变化')
+    if (diff.purposeChanged) parts.push('库目的已变化')
+    if (diff.addedClasses?.length) parts.push('新增对象：' + diff.addedClasses.join('、'))
+    if (diff.removedClasses?.length) parts.push('移除对象：' + diff.removedClasses.join('、'))
+    if (diff.addedRelations?.length) parts.push('新增关系：' + diff.addedRelations.join('、'))
+    if (diff.removedRelations?.length) parts.push('移除关系：' + diff.removedRelations.join('、'))
+    if (explanation) box.append(node('p', 'muted', 'Agent 说明：' + explanation))
+    box.append(node('div', 'settings-current', parts.length ? '草案差异：' + parts.join('；') : '草案与当前设定基本一致。'))
+  }
+  async function loadProfileModels() {
+    try {
+      const [modelsBody, configBody] = await Promise.all([dshApi('listModels', {}), dshApi('getConfig', {})])
+      const select = $('profile-model')
+      select.innerHTML = ''
+      const models = modelsBody.ok ? modelsBody.result?.models || [] : []
+      for (const model of models) {
+        const option = node('option', '', `${model.providerName || model.provider} · ${model.name || model.model}`)
+        option.value = `${model.provider}|${model.model}`
+        select.append(option)
+      }
+      const saved = localStorage.getItem('llm-wiki-profile-model')
+      const fallback = configBody.ok ? configBody.result?.settings?.defaultModel : null
+      const wanted = saved || (fallback ? `${fallback.provider}|${fallback.model}` : '')
+      if (wanted && [...select.options].some((option) => option.value === wanted)) select.value = wanted
+    } catch { /* 模型列表失败不影响 Profile 表单 */ }
+  }
+  function profileSelectedModel() {
+    const value = $('profile-model').value || ''
+    if (!value.includes('|')) return {}
+    const [provider, model] = value.split('|')
+    return { provider, model }
+  }
+  async function loadProfile() {
+    if (state.profile.loading) return
+    state.profile.loading = true
+    try {
+      const body = await dshApi('getProfile', {})
+      if (!body.ok) throw new Error(body.error || '读取知识库设定失败')
+      state.profile.bundle = body.result
+      state.profile.presets = body.result?.presets || []
+      const select = $('profile-preset')
+      select.innerHTML = ''
+      for (const preset of state.profile.presets) {
+        const option = node('option', '', preset.label)
+        option.value = preset.id
+        select.append(option)
+      }
+      profileFillForm(state.profile.bundle)
+      await loadProfileModels()
+      profileError('')
+    } catch (e) { profileError(e.message) }
+    finally { state.profile.loading = false }
+  }
+  async function useProfilePreset(id = $('profile-preset').value) {
+    try {
+      const body = await dshApi('profilePreset', { id })
+      if (!body.ok) throw new Error(body.error || '载入预设失败')
+      profileFillForm({ profile: body.result.profile, ontology: body.result.ontology, notesPolicy: body.result.profile.classification, exists: true })
+      $('profile-status').textContent = `已载入「${body.result.profile.name}」预设；保存前不会生效。`
+      profileError('')
+    } catch (e) { profileError(e.message) }
+  }
+  async function generateProfileDraft() {
+    const description = profileText('profile-description-input')
+    if (!description) { $('profile-draft-status').textContent = '先用一句话描述你的领域'; return }
+    $('profile-draft-status').textContent = '正在生成 Profile 草案…'
+    try {
+      const body = await dshApi('profileDraft', { description, sampleText: profileText('profile-sample'), ...profileSelectedModel() })
+      if (!body.ok) throw new Error(body.error || '生成失败')
+      const result = body.result
+      profileFillForm({ profile: result.profile, ontology: result.ontology, notesPolicy: result.profile.classification, exists: true })
+      renderProfileDiff(result.diff, result.explanation)
+      $('profile-draft-status').textContent = `草案已生成，约 ${result.tokens?.prompt ?? 0}+${result.tokens?.completion ?? 0} tokens；请检查后再保存。`
+    } catch (e) {
+      $('profile-draft-status').textContent = '生成失败：' + e.message
+      profileError(e.message)
+    }
+  }
+  async function saveProfileSettings() {
+    const parsed = parseProfileForm()
+    if (!parsed.profile.name || !parsed.profile.domain) { $('profile-status').textContent = '名称和领域不能为空'; return }
+    if (!Object.keys(parsed.ontology.classes).length) { $('profile-status').textContent = '至少需要一个知识对象类型'; return }
+    if (!Object.keys(parsed.ontology.properties).length) { $('profile-status').textContent = '至少需要一个关系'; return }
+    state.profile.saving = true
+    $('profile-status').textContent = '正在保存并完成初始化…'
+    try {
+      const body = await dshApi('saveProfile', { profile: parsed.profile, ontology: parsed.ontology })
+      if (!body.ok) throw new Error(body.error || '保存失败')
+      state.profile.bundle = body.result
+      profileFillForm(body.result)
+      profileStatus(`已保存「${body.result.profile.name}」。之后摄入会使用这套领域规则。`)
+      toast('知识库设定已保存。', 'ok')
+      await loadProfile()
+    } catch (e) { profileStatus('保存失败：' + e.message, true) }
+    finally { state.profile.saving = false }
+  }
+  function renderProfileTest(result) {
+    const box = clear($('profile-test-result'))
+    const claims = result?.claims || []
+    if (!claims.length) { box.append(node('div', 'empty', '这次没有解析出断言；检查示例文本或规则。')); return }
+    for (const claim of claims) {
+      const item = node('div', 'kh-item')
+      item.append(node('div', 't', `${claim.s} ${claim.p} ${typeof claim.o === 'string' ? claim.o : JSON.stringify(claim.o)}`))
+      const quote = claim.ev?.[0]?.quote
+      if (quote) item.append(node('div', 'w', '证据：' + quote))
+      box.append(item)
+    }
+  }
+  async function testProfileExtraction() {
+    const sampleText = profileText('profile-sample')
+    if (!sampleText) { $('profile-test-status').textContent = '先粘贴一段示例文本'; return }
+    const parsed = parseProfileForm()
+    state.profile.testing = true
+    $('profile-test-status').textContent = '正在调用模型试抽取（不写入知识库）…'
+    try {
+      const body = await dshApi('profileTestExtract', { ...parsed, sampleText, ...profileSelectedModel() })
+      if (!body.ok) throw new Error(body.error || '试抽取失败')
+      renderProfileTest(body.result)
+      $('profile-test-status').textContent = `试抽取完成：${body.result.claims?.length ?? 0} 条断言，未写入。`
+    } catch (e) { $('profile-test-status').textContent = '试抽取失败：' + e.message }
+    finally { state.profile.testing = false }
+  }
+  async function exportProfileSettings() {
+    try {
+      const body = await dshApi('profileExport', {})
+      if (!body.ok) throw new Error(body.error || '导出失败')
+      const blob = new Blob([JSON.stringify(body.result, null, 2)], { type: 'application/json' })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `llm-wiki-profile-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(a.href)
+      profileStatus('Profile 已导出。')
+    } catch (e) { profileStatus('导出失败：' + e.message, true) }
+  }
+  async function importProfileSettings(file) {
+    if (!file) return
+    try {
+      const text = await file.text()
+      const body = await dshApi('profileImport', { text })
+      if (!body.ok) throw new Error(body.error || '导入失败')
+      profileFillForm({ profile: body.result.profile, ontology: body.result.ontology, notesPolicy: body.result.profile.classification, exists: true })
+      renderProfileDiff(body.result.diff, '')
+      profileStatus('已载入导入文件，检查后点「保存并完成初始化」才会生效。')
+    } catch (e) { profileStatus('导入失败：' + e.message, true) }
+  }
+  $('profile-load-preset').addEventListener('click', () => useProfilePreset())
+  $('profile-use-sample').addEventListener('click', async () => {
+    await useProfilePreset('coffee')
+    $('profile-sample').value = COFFEE_SAMPLE
+  })
+  $('profile-generate').addEventListener('click', generateProfileDraft)
+  $('profile-save').addEventListener('click', saveProfileSettings)
+  $('profile-test').addEventListener('click', testProfileExtraction)
+  $('profile-export').addEventListener('click', exportProfileSettings)
+  $('profile-import').addEventListener('change', (event) => importProfileSettings(event.target.files?.[0]))
+  $('profile-model').addEventListener('change', () => {
+    if ($('profile-model').value) localStorage.setItem('llm-wiki-profile-model', $('profile-model').value)
+  })
 
   // ── 设置页：知识库管理 ──
   async function renderVault() {

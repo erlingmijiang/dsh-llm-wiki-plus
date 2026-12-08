@@ -9,6 +9,7 @@ import {
   classifyNotesTree,
   defaultNotesPolicy,
   loadNotesPolicy,
+  normalizeNotesPolicy,
 } from '../notes-policy.js'
 
 function temporaryVault(t) {
@@ -36,6 +37,20 @@ test('默认类语义与 YAML 策略可生成并回读', (t) => {
   const loaded = loadNotesPolicy(vault)
   assert.deepEqual(loaded.rules, policy.rules)
   assert.deepEqual(loaded.classes, policy.classes)
+})
+
+test('通用 Profile：default=note 时未命中目录不会被误排除', (t) => {
+  const vault = temporaryVault(t)
+  const notes = path.join(vault, 'notes')
+  writeNote(notes, '咖啡冲煮/手冲基础.md', '# 手冲\n')
+  writeNote(notes, '咖啡冲煮/研磨度.md', '# 研磨\n')
+  const policy = normalizeNotesPolicy({ ...defaultNotesPolicy(), default: 'note', rules: [] })
+  const result = classifyNotesTree(notes, policy)
+  assert.equal(result.counts.note, 1)
+  assert.equal(result.files.length, 2)
+  assert.equal(result.files[0].class, 'note')
+  assert.equal(result.unmatched.length, 0)
+  assert.ok(!result.warnings.some((warning) => warning.code === 'UNMATCHED_DIRECTORY'))
 })
 
 test('分类只看第一层文件夹，内部目录与文件名不改变父类', (t) => {

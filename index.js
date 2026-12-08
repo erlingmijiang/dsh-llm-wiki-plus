@@ -10,7 +10,7 @@ import { deepQuery, QUERY_TEMPLATES } from './src/core/query-templates.js'
 import { afterWrite, afterIngest, afterSession, scheduledScan, manualHealthCheck } from './src/core/hooks.js'
 import { pendingItems, accept, reject, defer, queueStats, enqueue, getItem, allItems, resumeItem, pageReviewItems, REVIEW_KINDS, REVIEW_SEVERITY } from './src/core/review-queue.js'
 import { generateReviewInsight, readReviewInsight } from './src/core/review-insight.js'
-import { makeIngestLlm, listAvailableModels, makeChatLlm } from './src/host/llm-adapter.js'
+import { makeIngestLlm, listAvailableModels, makeChatLlm, parseClaimsFromText } from './src/host/llm-adapter.js'
 import { alignWithLangExtract } from './src/host/langextract-adapter.js'
 import { IngestJobQueue, ingestSlot, ingestSlots } from './src/core/job-queue.js'
 import { removeVaultEntry } from './src/core/vault-list.js'
@@ -20,6 +20,23 @@ import { scanGaps } from './src/core/gap-scan.js'
 import { scanKnowledgeHealth } from './src/core/knowledge-health.js'
 import { searchRawEvidence } from './src/core/raw-search.js'
 import { registerQuestion, ledgerSummary, getQuestion } from './src/core/question-ledger.js'
+import {
+  applyProfileBundle,
+  buildProfileDraftPrompt,
+  buildProfileTestPrompt,
+  defaultProfile,
+  exportProfileBundle,
+  getProfilePreset,
+  importProfileBundle,
+  normalizeOntology,
+  normalizeProfile,
+  parseProfileJson,
+  PROFILE_PRESETS,
+  profileBundle,
+  profileDiffSummary,
+  profilePromptContext,
+  readProfile,
+} from './src/core/profile.js'
 import {
   buildUnknownMap,
   saveSemanticGapScan,
@@ -110,6 +127,7 @@ function jobQueueFor(ctx, vault) {
   if (!jobQueues.has(vault)) {
     jobQueues.set(vault, new IngestJobQueue(vault, (job) => makeIngestLlm(ctx, {
       model: job.provider && job.model ? { provider: job.provider, model: job.model } : defaultModelFor(),
+      profile: profilePromptContext(vault),
     }), () => readSettings().autoRenderAfterIngest, {
       getLimit: () => readSettings().maxIngestConcurrency,
       getAlignmentBackend: () => alignmentBackendFor(ctx),
@@ -268,7 +286,7 @@ export async function ensureNotesWatcher(ctx, lifecycle) {
       const wiki = new Wiki(vault)
       const model = defaultModelFor()
       lifecycle.autoSyncPromise = ingestSlot(readSettings().maxIngestConcurrency, () => syncDirtyNotes(wiki, {
-        llm: makeIngestLlm(ctx, { model }),
+        llm: makeIngestLlm(ctx, { model, profile: profilePromptContext(vault) }),
         model: model?.model,
         provider: model?.provider,
         alignmentBackend: alignmentBackendFor(ctx),
@@ -572,7 +590,7 @@ export function apply(ctx) {
       const vault = requireVault(ctx)
       const wiki = new Wiki(vault)
       const model = pickModel(input)
-      const llm = makeIngestLlm(ctx, { model })
+      const llm = makeIngestLlm(ctx, { model, profile: profilePromptContext(vault) })
       try {
         if (input.note || input.allDirty) {
           if (input.source) throw new Error('note/allDirty 与 source 不能同时使用')
@@ -2256,6 +2274,84 @@ async function startResearchTask(ctx, vault, payload = {}) {
 export async function handleApi(ctx, action, payload) {
   const lifecycle = globalThis.__dshLlmWikiPlusLifecycle ??= { disposers: [] }
   switch (action) {
+    case 'getProfile': {
+      const vault = requireVault(ctx)
+      const bundle = profileBundle(vault)
+      return {
+        ...bundle,
+        profile: bundle.profile ?? defaultProfile('generic'),
+        presets: PROFILE_PRESETS.map((preset) => ({ id: preset.id, label: preset.label, description: preset.description })),
+      }
+    }
+    case 'profilePreset': {
+      const preset = getProfilePreset(payload?.id)
+      if (!preset) throw new Error('Profile 预设不存在')
+      return { ...preset, presets: PROFILE_PRESETS.map((item) => ({ id: item.id, label: item.label, description: item.description })) }
+    }
+    case 'saveProfile': {
+      const vault = requireVault(ctx)
+      const wiki = new Wiki(vault)
+      const result = await applyProfileBundle(wiki, {
+        profile: { ...payload?.profile, onboarding: { completed: true } },
+        ontology: payload?.ontology,
+        overwritePurpose: payload?.overwritePurpose !== false,
+      })
+      try { reconcileNotes(vault) } catch { /* 分类变更后由下一次扫描修复 */ }
+      return { ...result, exists: true, presets: PROFILE_PRESETS.map((item) => ({ id: item.id, label: item.label, description: item.description })) }
+    }
+    case 'profileDraft': {
+      const vault = requireVault(ctx)
+      if (!ctx.llm) throw new Error('DSH LLM 服务不可用，无法生成 Profile 草案')
+      const bundle = profileBundle(vault)
+      const prompt = buildProfileDraftPrompt({
+        description: payload?.description,
+        current: bundle.profile ? { profile: bundle.profile, ontology: bundle.ontology } : null,
+        sampleText: payload?.sampleText,
+      })
+      const chat = makeChatLlm(ctx, { model: pickModel(payload), purpose: 'wiki-profile-draft' })
+      const response = await chat({ system: prompt.system, user: prompt.user, maxTokens: 4200 })
+      const parsed = parseProfileJson(response?.text)
+      const profile = normalizeProfile({ ...(parsed.profile ?? {}), onboarding: { completed: false } })
+      const ontology = normalizeOntology(parsed.ontology ?? bundle.ontology)
+      const currentProfile = bundle.profile ?? defaultProfile('generic')
+      return {
+        profile,
+        ontology,
+        explanation: String(parsed.explanation ?? '').slice(0, 1000),
+        diff: profileDiffSummary(currentProfile, profile, bundle.ontology, ontology),
+        tokens: { prompt: response?.promptTokens ?? 0, completion: response?.completionTokens ?? 0 },
+      }
+    }
+    case 'profileTestExtract': {
+      const vault = requireVault(ctx)
+      if (!ctx.llm) throw new Error('DSH LLM 服务不可用，无法试抽取')
+      const sampleText = String(payload?.sampleText ?? '').trim()
+      if (!sampleText) throw new Error('先提供一段样例文本')
+      const bundle = profileBundle(vault)
+      const profile = payload?.profile ? normalizeProfile(payload.profile) : (bundle.profile ?? defaultProfile('generic'))
+      const ontology = payload?.ontology ? normalizeOntology(payload.ontology) : bundle.ontology
+      const prompt = buildProfileTestPrompt({ profile, ontology, sampleText })
+      const chat = makeChatLlm(ctx, { model: pickModel(payload), purpose: 'wiki-profile-test-extract' })
+      const response = await chat({ system: prompt.system, user: prompt.user, maxTokens: 4200 })
+      const claims = parseClaimsFromText(response?.text, 'profile-sample')
+      return {
+        claims: claims.slice(0, 20),
+        raw: String(response?.text ?? '').slice(0, 4000),
+        tokens: { prompt: response?.promptTokens ?? 0, completion: response?.completionTokens ?? 0 },
+      }
+    }
+    case 'profileExport': {
+      const vault = requireVault(ctx)
+      return exportProfileBundle(vault)
+    }
+    case 'profileImport': {
+      const draft = importProfileBundle(payload?.bundle ?? payload?.text)
+      const bundle = profileBundle(requireVault(ctx))
+      return {
+        ...draft,
+        diff: profileDiffSummary(bundle.profile ?? defaultProfile('generic'), draft.profile, bundle.ontology, draft.ontology),
+      }
+    }
     case 'getConfig': {
       const cfg = readPluginConfig()
       return {
@@ -2304,7 +2400,7 @@ export async function handleApi(ctx, action, payload) {
       const wiki = new Wiki(vault)
       const model = pickModel(payload)
       const options = {
-        llm: makeIngestLlm(ctx, { model }),
+        llm: makeIngestLlm(ctx, { model, profile: profilePromptContext(vault) }),
         provider: model?.provider,
         model: model?.model,
         alignmentBackend: alignmentBackendFor(ctx),
@@ -3274,7 +3370,7 @@ export async function handleApi(ctx, action, payload) {
       const vault = requireVault(ctx)
       const wiki = new Wiki(vault)
       const model = pickModel(payload)
-      const llm = makeIngestLlm(ctx, { model })
+      const llm = makeIngestLlm(ctx, { model, profile: profilePromptContext(vault) })
       const media = await prepareNoteImages(ctx, vault, payload.source, model)
       const result = await ingestSource(wiki, payload.source, {
         llm,

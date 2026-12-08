@@ -28,6 +28,7 @@ export function makeIngestLlm(ctx, opts = {}) {
   }
   const purpose = opts.purpose ?? 'wiki-ingest'
   const baseExtractTokens = normalizeBudget(opts.maxTokens, DEFAULT_EXTRACT_MAX_TOKENS)
+  const profile = opts.profile ?? null
   const effortCache = new Map()
 
   async function effortFor(provider, model) {
@@ -56,7 +57,7 @@ export function makeIngestLlm(ctx, opts = {}) {
     })
 
     if (phase === 'outline') {
-      const result = await stream(buildMessages({ phase, source }), 4096, effort)
+      const result = await stream(buildMessages({ phase, source, profile }), 4096, effort)
       return {
         outline: result.text.trim(),
         promptTokens: result.promptTokens,
@@ -67,7 +68,7 @@ export function makeIngestLlm(ctx, opts = {}) {
     }
 
     if (phase === 'consolidate') {
-      const first = await stream(buildMessages({ phase, source, priorClaims, outline }), baseExtractTokens, effort)
+      const first = await stream(buildMessages({ phase, source, priorClaims, outline, profile }), baseExtractTokens, effort)
       const parsed = firstParsedConsolidate(first.text)
       return {
         claims: parsed?.claims ?? [],
@@ -89,14 +90,14 @@ export function makeIngestLlm(ctx, opts = {}) {
       totalCompletionTokens += result.completionTokens ?? 0
       return result
     }
-    let last = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media }), baseExtractTokens, effort))
+    let last = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), baseExtractTokens, effort))
     attempts++
     let detection = detectClaimsOutput(last.text, source)
 
     if (!last.text.trim() && last.reasoningChars > 0) {
       // 预算被推理吃光：加大预算再试一次（推理强度已是最低档，这里只加钱）。
       const retryBudget = Math.min(MAX_RETRY_MAX_TOKENS, Math.max(baseExtractTokens * 2, baseExtractTokens + 4096))
-      const retry = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media }), retryBudget, effort))
+      const retry = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), retryBudget, effort))
       attempts++
       last = retry
       detection = detectClaimsOutput(last.text, source)
@@ -114,7 +115,7 @@ export function makeIngestLlm(ctx, opts = {}) {
 
     if (detection.claims.length === 0 && !detection.declaredEmpty && last.text.trim()) {
       // 有文字但没有可解析断言（散文/表格/坏 JSON）：带着「原文 + 上一次输出」再修一次。
-      const repair = tally(await stream(buildRepairMessages({ source, chunk, previous: last.text, images: media }), baseExtractTokens, effort))
+      const repair = tally(await stream(buildRepairMessages({ source, chunk, previous: last.text, images: media, profile }), baseExtractTokens, effort))
       attempts++
       const repaired = detectClaimsOutput(repair.text, source)
       if (repaired.claims.length > 0 || repaired.declaredEmpty) {
@@ -214,15 +215,44 @@ function normalizeImages(images) {
   return out.slice(0, 4)
 }
 
-function buildMessages({ phase, source, chunk, outline, priorClaims, classes, images }) {
+const FALLBACK_PREDICATES = ['related_to', 'part_of', 'has_part', 'uses', 'depends_on', 'used_by', 'proposes', 'argues_for', 'contradicts', 'measured_on']
+const FALLBACK_CLASSES = ['Thing', 'Concept', 'Person', 'Organization', 'Work', 'Event', 'Place']
+
+function profilePrompt(profile) {
+  if (!profile) return { domain: '', purpose: '', instructions: '', predicates: FALLBACK_PREDICATES, classes: FALLBACK_CLASSES, hints: [] }
+  const predicates = Array.isArray(profile.predicates) && profile.predicates.length ? profile.predicates : FALLBACK_PREDICATES
+  const classes = Array.isArray(profile.classes) && profile.classes.length ? profile.classes : FALLBACK_CLASSES
+  return {
+    domain: String(profile.domain ?? ''),
+    purpose: String(profile.purpose ?? ''),
+    instructions: String(profile.instructions ?? ''),
+    predicates,
+    classes,
+    hints: Array.isArray(profile.entityHints) ? profile.entityHints : [],
+    maxClaimsPerChunk: Number(profile.maxClaimsPerChunk) || 12,
+  }
+}
+
+function buildMessages({ phase, source, chunk, outline, priorClaims, classes, images, profile }) {
+  const context = profilePrompt(profile)
+  const domainBlock = context.domain
+    ? `【领域】${context.domain}${context.purpose ? `\n【库目的】${context.purpose}` : ''}`
+    : ''
+  const instructionBlock = context.instructions ? `【领域抽取规则】${context.instructions}` : ''
+  const predicateText = context.predicates.join(', ')
+  const classList = (Array.isArray(classes) && classes.length ? classes : context.classes).join('、')
+  const hintBlock = context.hints.length ? `【领域实体提示】${context.hints.join('、')}` : ''
   if (phase === 'outline') {
     return [
       {
         role: 'system',
         content: [{ type: 'text', text: `你是知识库摄入助手。任务：读一份源文档，产出大纲。
 
+${domainBlock}
+${hintBlock}
+
 要求：
-- 列出文档涉及的核心实体（人名、产品、技术、概念）
+- 列出文档涉及的核心知识对象
 - 列出文档的主要论点与结论
 - 列出文档与其他已知知识的关联（如果有）
 - 输出格式：简洁的 markdown，不超过 500 字` }],
@@ -241,10 +271,13 @@ function buildMessages({ phase, source, chunk, outline, priorClaims, classes, im
         role: 'system',
         content: [{ type: 'text', text: `你是知识库摄入助手。任务：把同一篇长文逐块抽出的断言做「提炼与压缩」。
 
+${domainBlock}
+${instructionBlock}
+
 输入是已跨块合并去重的断言列表。要求：
 - 合并语义重复/互相蕴含的断言，保留信息量最大的一条
 - 删除琐碎、无知识价值的断言（如纯格式/目录类陈述）
-- 保留每条断言的主语/谓词/宾语原值（s/p/o 不要改写），谓词仍限：uses, depends_on, proposes, argues_for, contradicts, related_to, measured_on
+- 保留每条断言的主语/谓词/宾语原值（s/p/o 不要改写），谓词仍限：${predicateText}
 - 置信度取合并前的较高值；不要新增输入里没有的断言
 - 另写一段中文摘要 digest（markdown，≤400 字）：这篇源文档的核心论点、方法、结论与局限
 
@@ -262,30 +295,33 @@ function buildMessages({ phase, source, chunk, outline, priorClaims, classes, im
   const prior = priorClaims?.length
     ? `\n\n已抽取的断言（避免重复）：\n${priorClaims.slice(0, 10).map((c) => `- ${c.s} ${c.p} ${c.o}`).join('\n')}`
     : ''
-  const classList = (classes?.length ? classes : ['Artifact', 'Library', 'Paper', 'Organization', 'Model', 'Concept', 'Theory']).join('、')
 
   return [
     {
       role: 'system',
       content: [{ type: 'text', text: `你是知识库摄入助手。任务：从文档块中抽取结构化断言。
 
+${domainBlock}
+${instructionBlock}
+${hintBlock}
+
 【输出格式：严格 JSONL，每行一个 JSON 对象，不要任何其它文字】
 {"s":"主语实体ID或名称","p":"谓词","o":"宾语实体ID/名称/字面量","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:N","quote":"支持该断言的原文逐字片段"}]}
 
 【正确示例（两行，就是全部输出，没有任何标题或解释）】
-{"s":"BM25","p":"uses","o":"词频","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"BM25 使用词频计算相关性。"}]}
-{"s":"BM25","p":"depends_on","o":"倒排索引","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"BM25 依赖倒排索引。"}]}
+{"s":"示例知识对象甲","p":"${context.predicates[0] ?? 'related_to'}","o":"示例知识对象乙","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"原文中明确陈述两者关系的一句话。"}]}
+{"s":"示例知识对象甲","p":"${context.predicates.includes('uses') ? 'uses' : context.predicates[0] ?? 'related_to'}","o":"示例知识对象乙","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"原文中明确支持该关系的另一句话。"}]}
 
-谓词必须从以下列表选择：uses, depends_on, proposes, argues_for, contradicts, related_to, measured_on
+谓词必须从以下列表选择：${predicateText}
 实体 ID 格式：ent_xxx（若实体不存在，直接用 canonical 名，系统会自动创建）
 新建实体可选附加类型提示："s_class"/"o_class"，取值限：${classList}；不确定就省略
 
 要求：
 - 只抽取文档明确陈述的内容，不要推测
-- 实体必须是有独立知识含义的对象（论文、模型、方法、概念、组织、库、数据集）。**不要把纯数字、年份、日期、数量/度量短语当实体**：如「1997」「2026-11-21」「1000 条示范数据」「15MB」都不是实体；应作为宾语字面量或忽略
+- 实体必须是有独立知识含义的对象；不要把纯数字、年份、日期、数量/度量短语当实体，应作为宾语字面量或忽略
 - 每条断言必须有证据（ev）；ev.quote 必须从当前输入块逐字复制一段最短且足够支持断言的原文，不要改写
 - 置信度：明确陈述=0.9，推断=0.6，不确定=0.3
-- 单块最多 12 条断言
+- 单块最多 ${profile?.maxClaimsPerChunk ?? 12} 条断言
 - **如果本块确实没有任何可抽取的知识断言，只输出一行：{"claims":[]}**
 - 禁止输出 markdown 代码块、表格、标题、解释、推理过程或任何前后缀文字；只允许 JSON 行` }],
     },
@@ -300,14 +336,17 @@ function buildMessages({ phase, source, chunk, outline, priorClaims, classes, im
 }
 
 /** 修复重试：把「原文 + 上一次不合格输出」一起给模型，要求只回 JSONL。 */
-function buildRepairMessages({ source, chunk, previous, images }) {
+function buildRepairMessages({ source, chunk, previous, images, profile }) {
+  const context = profilePrompt(profile)
   return [
     {
       role: 'system',
       content: [{ type: 'text', text: `你是 JSONL 修复器。上一次输出无法被解析成断言 JSONL（可能是散文、表格、代码块或坏 JSON）。
 
 请只输出严格 JSONL：每行一个 {"s":...,"p":...,"o":...,"conf":...,"ev":[{"src":"${source.rel}","loc":"chunk:N","quote":"逐字原文"}]}
-谓词限：uses, depends_on, proposes, argues_for, contradicts, related_to, measured_on
+谓词限：${context.predicates.join(', ')}
+${context.domain ? `领域：${context.domain}` : ''}
+${context.instructions ? `领域抽取规则：${context.instructions}` : ''}
 规则：
 - 不得输出任何解释、标题、表格、代码块、前后缀文字
 - 只保留原文明确支持的内容，禁止编造
@@ -458,19 +497,38 @@ export function makeChatLlm(ctx, opts = {}) {
     const messages = []
     if (system) messages.push({ role: 'system', content: [{ type: 'text', text: system }] })
     messages.push({ role: 'user', content: [{ type: 'text', text: user }] })
-    let text = ''
-    let promptTokens = 0
-    let completionTokens = 0
-    const stream = ctx.llm.stream({ provider, model, messages, maxTokens, purpose })
-    for await (const chunk of stream) {
-      if (chunk.type === 'text-delta') text += chunk.text
-      else if (chunk.type === 'usage') {
-        promptTokens = chunk.usage?.inputTokens ?? 0
-        completionTokens = chunk.usage?.outputTokens ?? 0
-      } else if (chunk.type === 'finish' && chunk.reason?.kind === 'error') {
-        throw new Error(`LLM 调用失败：${chunk.reason.failure?.message ?? 'unknown'}`)
-      }
+    let effort = opts.reasoningEffort
+    if (!effort) {
+      try {
+        const info = await ctx.llm.resolveModelInfo?.(provider, model)
+        effort = pickLowestEffort(info?.reasoning?.efforts)
+      } catch { effort = undefined }
     }
-    return { text, promptTokens, completionTokens }
+    const runOnce = async (budget) => {
+      let text = ''
+      let promptTokens = 0
+      let completionTokens = 0
+      const stream = ctx.llm.stream({ provider, model, messages, maxTokens: budget, reasoningEffort: effort, purpose })
+      for await (const chunk of stream) {
+        if (chunk.type === 'text-delta') text += chunk.text
+        else if (chunk.type === 'usage') {
+          promptTokens = chunk.usage?.inputTokens ?? 0
+          completionTokens = chunk.usage?.outputTokens ?? 0
+        } else if (chunk.type === 'finish' && chunk.reason?.kind === 'error') {
+          throw new Error(`LLM 调用失败：${chunk.reason.failure?.message ?? 'unknown'}`)
+        }
+      }
+      return { text, promptTokens, completionTokens }
+    }
+    const first = await runOnce(maxTokens)
+    if (first.text.trim() || first.completionTokens <= 0) return first
+    // 推理模型可能把预算全花在思考上；单轮 JSON 任务自动加预算重试一次。
+    const retryBudget = Math.min(MAX_RETRY_MAX_TOKENS, Math.max(maxTokens + 4096, Math.ceil(maxTokens * 1.5)))
+    const retry = await runOnce(retryBudget)
+    return {
+      text: retry.text,
+      promptTokens: first.promptTokens + retry.promptTokens,
+      completionTokens: first.completionTokens + retry.completionTokens,
+    }
   }
 }
