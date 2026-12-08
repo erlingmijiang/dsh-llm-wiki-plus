@@ -1,0 +1,51 @@
+{
+  "name": "dsh-llm-wiki-plus",
+  "version": "0.1.0",
+  "description": "LLM Wiki Plus — 可配置 Profile 的本地知识库引擎：断言即真相、本体即闸门，图谱从断言中生长。",
+  "private": false,
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "src",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.0"
+  },
+  "scripts": {
+    "test": "node --test src/core/__tests__/*.test.js",
+    "m0:seed": "node scripts/m0-seed.js",
+    "m1:seed": "node scripts/m1-seed.js",
+    "m2:seed": "node scripts/m2-seed.js",
+    "m3:seed": "node scripts/m3-seed.js",
+    "m4:seed": "node scripts/m4-seed.js",
+    "graph:harness": "node scripts/graph-page-harness.mjs",
+    "p1:rehearsal": "node scripts/p1-light-rehearsal.mjs",
+    "settings:smoke": "node scripts/studio-settings-smoke.mjs",
+    "ingest:smoke": "node scripts/studio-ingest-smoke.mjs",
+    "p0:prepare": "node scripts/p0-benchmark.mjs prepare",
+    "p0:run": "node scripts/p0-benchmark.mjs run"
+  }
+}

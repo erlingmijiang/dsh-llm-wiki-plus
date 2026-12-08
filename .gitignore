@@ -1,0 +1,24 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.log
+
+# 本地备份 / 临时产物（保留在磁盘但不入库）
+*.bak
+*.bak.js
+*.full
+*.tmp
+*.split-tail.bak
+
+# DSH / ops 侧车与导出
+.dsh-ops/
+.dsh/
+exports/
+
+# P0 本地测试库与报告（脚本和黄金集入库）
+.p0-benchmark/
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+desktop.ini

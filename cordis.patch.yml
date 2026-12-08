@@ -1,0 +1,5 @@
+# dsh-llm-wiki-plus — bundle patch.
+# 浏览器半区通过 package.json 的 dsh.client 声明挂载。
+- insert:
+    - id: dsh-llm-wiki-plus
+      name: 'dsh-llm-wiki-plus'

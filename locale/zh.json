@@ -1,0 +1,26 @@
+{
+  "dsh-llm-wiki-plus": {
+    "display_name": "LLM Wiki Plus",
+    "description": "断言即真相、本体即闸门。会自己维护自己的知识库。",
+    "search_placeholder": "搜索断言、实体、页面…",
+    "tab_search": "搜索",
+    "tab_library": "库状态",
+    "empty_hint": "先指向一个 vault（含 .wiki/ 与 wiki/），然后试一个词",
+    "no_result": "没有命中",
+    "open_page": "打开页面",
+    "view_claim": "查看断言",
+    "no_vault": "尚未选择知识库",
+    "pick_vault": "选择库根目录",
+    "vault_path": "库路径",
+    "stats_pages": "页面",
+    "stats_claims": "断言",
+    "stats_entities": "实体",
+    "stats_orphans": "孤岛",
+    "stats_broken": "断链",
+    "kind_claim": "断言",
+    "kind_page": "页面",
+    "kind_entity": "实体",
+    "loading": "加载中…",
+    "error": "出错了"
+  }
+}

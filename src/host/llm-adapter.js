@@ -1,0 +1,476 @@
+// DSH LLM 适配器：把 ctx.llm 包装成摄入流水线能用的 llm 函数。
+// 复用 DSH 的模型配置（provider + model + 凭据），不自己管 API Key。
+//
+// 2026-12-03 修复（v0.11.2）：此前在推理模型上，抽取阶段把 maxTokens 全烧在
+// reasoning-delta 上、一个 text-delta 都没有，导致「0 条断言」被当成成功并报
+// 「未解析出任何断言」。现在：①抽取/压缩降低推理强度并给足预算；②只有推理
+// 没有答案时自动加预算重试，仍失败则抛出可操作的错误（而不是记成 0 条成功）；
+// ③输出类型检测 + 带上下文的一次修复重试；④模型显式声明「本块无断言」。
+
+const DEFAULT_EXTRACT_MAX_TOKENS = 8192
+const MAX_RETRY_MAX_TOKENS = 16384
+const REPAIR_INPUT_LIMIT = 2000
+
+/** 低推理强度优先级：抽取是格式化任务，不需要长推理，避免把预算烧在思考上。 */
+const EFFORT_PREFERENCE = ['minimal', 'none', 'low', 'medium', 'high']
+
+/**
+ * 创建一个摄入用 llm 函数。
+ * @param ctx   Host cordis 上下文（inject: ['llm']）
+ * @param opts.model   {provider, model}，不给则用 DSH 默认
+ * @param opts.reasoningEffort 强制推理强度（默认按模型能力自动选最低档）
+ * @param opts.maxTokens 抽取阶段的基础预算（默认 8192）
+ * @param opts.purpose 调用目的（日志用）
+ */
+export function makeIngestLlm(ctx, opts = {}) {
+  if (!ctx.llm) {
+    throw new Error('ctx.llm 不可用：请在 inject 里声明 llm')
+  }
+  const purpose = opts.purpose ?? 'wiki-ingest'
+  const baseExtractTokens = normalizeBudget(opts.maxTokens, DEFAULT_EXTRACT_MAX_TOKENS)
+  const effortCache = new Map()
+
+  async function effortFor(provider, model) {
+    if (opts.reasoningEffort) return opts.reasoningEffort
+    const key = `${provider}::${model}`
+    if (effortCache.has(key)) return effortCache.get(key)
+    let effort
+    try {
+      const info = await ctx.llm.resolveModelInfo?.(provider, model)
+      effort = pickLowestEffort(info?.reasoning?.efforts)
+    } catch {
+      // 拿不到能力信息就不传 effort，交给 provider 默认值，避免请求被拒。
+      effort = undefined
+    }
+    effortCache.set(key, effort)
+    return effort
+  }
+
+  return async function llm({ phase, source, chunk, outline, priorClaims, classes, images }) {
+    const provider = opts.model?.provider ?? await defaultProvider(ctx)
+    const model = opts.model?.model ?? await defaultModel(ctx, provider)
+    const effort = await effortFor(provider, model)
+    const media = normalizeImages(images)
+    const stream = (messages, maxTokens, reasoningEffort) => streamOnce(ctx, {
+      provider, model, messages, maxTokens, reasoningEffort, purpose,
+    })
+
+    if (phase === 'outline') {
+      const result = await stream(buildMessages({ phase, source }), 4096, effort)
+      return {
+        outline: result.text.trim(),
+        promptTokens: result.promptTokens,
+        completionTokens: result.completionTokens,
+        seenTypes: result.seenTypes,
+        diagnostics: result.diagnostics,
+      }
+    }
+
+    if (phase === 'consolidate') {
+      const first = await stream(buildMessages({ phase, source, priorClaims, outline }), baseExtractTokens, effort)
+      const parsed = firstParsedConsolidate(first.text)
+      return {
+        claims: parsed?.claims ?? [],
+        digest: String(parsed?.digest ?? ''),
+        raw: first.text,
+        promptTokens: first.promptTokens,
+        completionTokens: first.completionTokens,
+        seenTypes: first.seenTypes,
+        diagnostics: { ...first.diagnostics, attempts: 1 },
+      }
+    }
+
+    // extract 阶段：解析 JSONL 断言；对「只有推理没有答案」和「输出不是 JSONL」分别兜底。
+    let attempts = 0
+    let totalPromptTokens = 0
+    let totalCompletionTokens = 0
+    const tally = (result) => {
+      totalPromptTokens += result.promptTokens ?? 0
+      totalCompletionTokens += result.completionTokens ?? 0
+      return result
+    }
+    let last = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media }), baseExtractTokens, effort))
+    attempts++
+    let detection = detectClaimsOutput(last.text, source)
+
+    if (!last.text.trim() && last.reasoningChars > 0) {
+      // 预算被推理吃光：加大预算再试一次（推理强度已是最低档，这里只加钱）。
+      const retryBudget = Math.min(MAX_RETRY_MAX_TOKENS, Math.max(baseExtractTokens * 2, baseExtractTokens + 4096))
+      const retry = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media }), retryBudget, effort))
+      attempts++
+      last = retry
+      detection = detectClaimsOutput(last.text, source)
+      if (!last.text.trim()) {
+        const error = new Error(
+          `模型只输出推理内容、没有给出答案（推理 ${last.reasoningChars} 字，finish=${last.finishReason}，`
+          + `预算 ${baseExtractTokens}→${retryBudget} tokens）。已自动加大预算重试 1 次仍失败：`
+          + '请换用非推理模型，或在模型设置里降低推理强度后重试。'
+        )
+        error.code = 'LLM_NO_ANSWER'
+        error.diagnostics = { ...last.diagnostics, attempts }
+        throw error
+      }
+    }
+
+    if (detection.claims.length === 0 && !detection.declaredEmpty && last.text.trim()) {
+      // 有文字但没有可解析断言（散文/表格/坏 JSON）：带着「原文 + 上一次输出」再修一次。
+      const repair = tally(await stream(buildRepairMessages({ source, chunk, previous: last.text, images: media }), baseExtractTokens, effort))
+      attempts++
+      const repaired = detectClaimsOutput(repair.text, source)
+      if (repaired.claims.length > 0 || repaired.declaredEmpty) {
+        last = repair
+        detection = repaired
+      }
+    }
+
+    return {
+      claims: detection.claims,
+      raw: last.text,
+      promptTokens: totalPromptTokens,
+      completionTokens: totalCompletionTokens,
+      seenTypes: last.seenTypes,
+      diagnostics: {
+        ...last.diagnostics,
+        attempts,
+        outputKind: detection.kind,
+        declaredEmpty: detection.declaredEmpty,
+      },
+    }
+  }
+}
+
+/** 固定格式的一次流式调用，收集文本、推理量、结束原因与诊断。 */
+async function streamOnce(ctx, { provider, model, messages, maxTokens, reasoningEffort, purpose }) {
+  const request = { provider, model, messages, purpose }
+  if (Number.isFinite(maxTokens) && maxTokens > 0) request.maxTokens = maxTokens
+  if (reasoningEffort) request.reasoningEffort = reasoningEffort
+  let text = ''
+  let reasoningChars = 0
+  let finishReason = null
+  let promptTokens = 0
+  let completionTokens = 0
+  const seenTypes = {}
+  for await (const chunk of ctx.llm.stream(request)) {
+    seenTypes[chunk.type] = (seenTypes[chunk.type] ?? 0) + 1
+    if (chunk.type === 'text-delta') {
+      text += chunk.text
+    } else if (chunk.type === 'reasoning-delta') {
+      reasoningChars += (chunk.text ?? '').length
+    } else if (chunk.type === 'usage') {
+      promptTokens = chunk.usage?.inputTokens ?? 0
+      completionTokens = chunk.usage?.outputTokens ?? 0
+    } else if (chunk.type === 'finish') {
+      finishReason = chunk.reason?.kind ?? 'unknown'
+      if (chunk.reason?.kind === 'error') {
+        throw new Error(`LLM 调用失败：${chunk.reason.failure?.message ?? 'unknown'}`)
+      }
+      if (chunk.reason?.kind === 'aborted') {
+        throw new Error(`LLM 调用被取消：${chunk.reason.failure?.message ?? 'aborted'}`)
+      }
+    }
+  }
+  return {
+    text,
+    reasoningChars,
+    finishReason,
+    promptTokens,
+    completionTokens,
+    seenTypes,
+    diagnostics: {
+      finishReason,
+      maxTokens: Number.isFinite(maxTokens) ? maxTokens : null,
+      textChars: text.length,
+      reasoningChars,
+      reasoningEffort: reasoningEffort ?? null,
+    },
+  }
+}
+
+function normalizeBudget(value, fallback) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return fallback
+  return Math.min(MAX_RETRY_MAX_TOKENS, Math.max(1024, Math.round(n)))
+}
+
+/** 从模型声明的推理档位里挑最低的一档；模型没声明就不传。 */
+export function pickLowestEffort(efforts) {
+  const list = Array.isArray(efforts) ? efforts : []
+  if (!list.length) return undefined
+  for (const preferred of EFFORT_PREFERENCE) {
+    const hit = list.find((item) => String(item?.id ?? '').toLowerCase() === preferred)
+    if (hit) return hit.id
+  }
+  return list[0]?.id
+}
+
+function normalizeImages(images) {
+  const out = []
+  for (const img of images ?? []) {
+    if (!img) continue
+    if (img.type === 'image' && img.attachment) { out.push(img); continue }
+    const ref = img.ref ?? img.attachment ?? null
+    if (ref && ref.attachmentId) out.push({ type: 'image', attachment: ref })
+  }
+  return out.slice(0, 4)
+}
+
+function buildMessages({ phase, source, chunk, outline, priorClaims, classes, images }) {
+  if (phase === 'outline') {
+    return [
+      {
+        role: 'system',
+        content: [{ type: 'text', text: `你是知识库摄入助手。任务：读一份源文档，产出大纲。
+
+要求：
+- 列出文档涉及的核心实体（人名、产品、技术、概念）
+- 列出文档的主要论点与结论
+- 列出文档与其他已知知识的关联（如果有）
+- 输出格式：简洁的 markdown，不超过 500 字` }],
+      },
+      {
+        role: 'user',
+        content: [{ type: 'text', text: `源文件：${source.rel}\n长度：${source.length} 字符\n\n全文标题地图：\n${(source.sections ?? []).join('\n') || '（无标题）'}\n\n请读取以下文档开头并产出大纲：\n\n${source.text?.slice(0, 8000) ?? '(内容未提供)'}` }],
+      },
+    ]
+  }
+
+  if (phase === 'consolidate') {
+    const merged = (priorClaims ?? []).map((c) => ({ s: c.s, p: c.p, o: c.o, conf: c.conf ?? 0.7 }))
+    return [
+      {
+        role: 'system',
+        content: [{ type: 'text', text: `你是知识库摄入助手。任务：把同一篇长文逐块抽出的断言做「提炼与压缩」。
+
+输入是已跨块合并去重的断言列表。要求：
+- 合并语义重复/互相蕴含的断言，保留信息量最大的一条
+- 删除琐碎、无知识价值的断言（如纯格式/目录类陈述）
+- 保留每条断言的主语/谓词/宾语原值（s/p/o 不要改写），谓词仍限：uses, depends_on, proposes, argues_for, contradicts, related_to, measured_on
+- 置信度取合并前的较高值；不要新增输入里没有的断言
+- 另写一段中文摘要 digest（markdown，≤400 字）：这篇源文档的核心论点、方法、结论与局限
+
+只输出一个 JSON 对象，不要代码块、不要解释：
+{"claims":[{"s":"...","p":"...","o":"...","conf":0.9}],"digest":"markdown 摘要"}` }],
+      },
+      {
+        role: 'user',
+        content: [{ type: 'text', text: `源文件：${source.rel}\n\n文档大纲：\n${outline}\n\n待压缩断言（${merged.length} 条）：\n${JSON.stringify(merged)}` }],
+      },
+    ]
+  }
+
+  // extract 阶段
+  const prior = priorClaims?.length
+    ? `\n\n已抽取的断言（避免重复）：\n${priorClaims.slice(0, 10).map((c) => `- ${c.s} ${c.p} ${c.o}`).join('\n')}`
+    : ''
+  const classList = (classes?.length ? classes : ['Artifact', 'Library', 'Paper', 'Organization', 'Model', 'Concept', 'Theory']).join('、')
+
+  return [
+    {
+      role: 'system',
+      content: [{ type: 'text', text: `你是知识库摄入助手。任务：从文档块中抽取结构化断言。
+
+【输出格式：严格 JSONL，每行一个 JSON 对象，不要任何其它文字】
+{"s":"主语实体ID或名称","p":"谓词","o":"宾语实体ID/名称/字面量","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:N","quote":"支持该断言的原文逐字片段"}]}
+
+【正确示例（两行，就是全部输出，没有任何标题或解释）】
+{"s":"BM25","p":"uses","o":"词频","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"BM25 使用词频计算相关性。"}]}
+{"s":"BM25","p":"depends_on","o":"倒排索引","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"BM25 依赖倒排索引。"}]}
+
+谓词必须从以下列表选择：uses, depends_on, proposes, argues_for, contradicts, related_to, measured_on
+实体 ID 格式：ent_xxx（若实体不存在，直接用 canonical 名，系统会自动创建）
+新建实体可选附加类型提示："s_class"/"o_class"，取值限：${classList}；不确定就省略
+
+要求：
+- 只抽取文档明确陈述的内容，不要推测
+- 实体必须是有独立知识含义的对象（论文、模型、方法、概念、组织、库、数据集）。**不要把纯数字、年份、日期、数量/度量短语当实体**：如「1997」「2026-11-21」「1000 条示范数据」「15MB」都不是实体；应作为宾语字面量或忽略
+- 每条断言必须有证据（ev）；ev.quote 必须从当前输入块逐字复制一段最短且足够支持断言的原文，不要改写
+- 置信度：明确陈述=0.9，推断=0.6，不确定=0.3
+- 单块最多 12 条断言
+- **如果本块确实没有任何可抽取的知识断言，只输出一行：{"claims":[]}**
+- 禁止输出 markdown 代码块、表格、标题、解释、推理过程或任何前后缀文字；只允许 JSON 行` }],
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: `源文件：${source.rel}\n块索引：${chunk.index}\n\n文档大纲：\n${outline}\n${prior}\n\n请从以下内容抽取断言：\n\n${chunk.text}` },
+        ...(images ?? []),
+      ],
+    },
+  ]
+}
+
+/** 修复重试：把「原文 + 上一次不合格输出」一起给模型，要求只回 JSONL。 */
+function buildRepairMessages({ source, chunk, previous, images }) {
+  return [
+    {
+      role: 'system',
+      content: [{ type: 'text', text: `你是 JSONL 修复器。上一次输出无法被解析成断言 JSONL（可能是散文、表格、代码块或坏 JSON）。
+
+请只输出严格 JSONL：每行一个 {"s":...,"p":...,"o":...,"conf":...,"ev":[{"src":"${source.rel}","loc":"chunk:N","quote":"逐字原文"}]}
+谓词限：uses, depends_on, proposes, argues_for, contradicts, related_to, measured_on
+规则：
+- 不得输出任何解释、标题、表格、代码块、前后缀文字
+- 只保留原文明确支持的内容，禁止编造
+- 如果原文确实没有可抽取的断言，只输出一行：{"claims":[]}` }],
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: `源文件：${source.rel}\n\n原文块：\n${chunk.text}\n\n上一次输出（无法解析，供参考）：\n${String(previous).slice(0, REPAIR_INPUT_LIMIT)}\n\n请重新输出断言 JSONL。` },
+        ...(images ?? []),
+      ],
+    },
+  ]
+}
+
+/** 从文本中扫描所有配平的 {...} JSON 对象（容忍代码块、散文包裹、一行多条）。 */
+function extractJsonObjects(text) {
+  const out = []
+  let depth = 0
+  let start = -1
+  let inStr = false
+  let esc = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inStr) {
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === '"') inStr = false
+      continue
+    }
+    if (ch === '"') { inStr = true; continue }
+    if (ch === '{') { if (depth === 0) start = i; depth++ }
+    else if (ch === '}') {
+      if (depth > 0) {
+        depth--
+        if (depth === 0 && start >= 0) { out.push(text.slice(start, i + 1)); start = -1 }
+      }
+    }
+  }
+  return out
+}
+
+function stripFences(text) {
+  return String(text ?? '')
+    .replace(/```[a-zA-Z]*\r?\n?/g, '\n')
+    .replace(/```/g, '\n')
+}
+
+/**
+ * 输出类型检测：解析断言 + 判定「这次输出到底长什么样」。
+ * kind: jsonl（解析出断言）/ declared-empty（模型显式说本块无断言）/
+ *       json-like-unparsable（有 JSON 花括号但解析失败）/ prose（纯文字）。
+ */
+export function detectClaimsOutput(text, source) {
+  const cleaned = stripFences(text)
+  const claims = []
+  const seen = new Set()
+  let parsedObjects = 0
+  let declaredEmpty = false
+  for (const raw of extractJsonObjects(cleaned)) {
+    let obj
+    try { obj = JSON.parse(raw) } catch { continue }
+    if (!obj || typeof obj !== 'object') continue
+    parsedObjects++
+    if (!obj.s || !obj.p || obj.o === undefined) {
+      if (Array.isArray(obj.claims) && obj.claims.length === 0) declaredEmpty = true
+      continue
+    }
+    const key = JSON.stringify([obj.s, obj.p, obj.o])
+    if (seen.has(key)) continue
+    seen.add(key)
+    claims.push({
+      s: obj.s,
+      p: obj.p,
+      o: obj.o,
+      conf: typeof obj.conf === 'number' ? obj.conf : 0.7,
+      ev: Array.isArray(obj.ev) && obj.ev.length ? obj.ev : [{ src: source.rel, loc: 'auto' }],
+      // P1-D：新建实体的类型提示透传（建档时校验须在本体中声明）
+      ...(typeof obj.s_class === 'string' && obj.s_class ? { s_class: obj.s_class } : {}),
+      ...(typeof obj.o_class === 'string' && obj.o_class ? { o_class: obj.o_class } : {}),
+    })
+  }
+  let kind
+  if (claims.length) kind = 'jsonl'
+  else if (declaredEmpty) kind = 'declared-empty'
+  else if (parsedObjects > 0 || /[{}]/.test(cleaned)) kind = 'json-like-unparsable'
+  else kind = 'prose'
+  return { claims, declaredEmpty, kind }
+}
+
+/** 兼容旧签名：只要断言数组。 */
+export function parseClaimsFromText(text, source) {
+  return detectClaimsOutput(text, source).claims
+}
+
+function firstParsedConsolidate(text) {
+  for (const raw of extractJsonObjects(stripFences(text))) {
+    try {
+      const obj = JSON.parse(raw)
+      if (obj && Array.isArray(obj.claims)) return obj
+    } catch { /* 继续找下一个配平对象 */ }
+  }
+  return null
+}
+
+async function defaultProvider(ctx) {
+  const providers = await ctx.llm.listProviders()
+  if (!providers.length) throw new Error('DSH 未配置任何 LLM provider')
+  return providers[0].id
+}
+
+async function defaultModel(ctx, provider) {
+  const models = await ctx.llm.listModels(provider)
+  if (!models.length) throw new Error(`Provider ${provider} 未配置任何模型`)
+  return models[0].id
+}
+
+/** 列出 DSH 可用的模型（给 UI 选择器用）。 */
+export async function listAvailableModels(ctx) {
+  if (!ctx.llm) return []
+  const providers = await ctx.llm.listProviders()
+  const out = []
+  for (const p of providers) {
+    const models = await ctx.llm.listModels(p.id)
+    for (const m of models) {
+      out.push({
+        provider: p.id,
+        providerName: p.name,
+        model: m.id,
+        name: m.name ?? m.id,
+        description: m.description,
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * 通用单轮对话适配器：给缺口扫描、本体校验这类「问一句、收 JSON」的场景用。
+ * @returns {(req: {system?: string, user: string, maxTokens?: number}) => Promise<{text: string, promptTokens: number, completionTokens: number}>}
+ */
+export function makeChatLlm(ctx, opts = {}) {
+  if (!ctx.llm) throw new Error('ctx.llm 不可用：请在 inject 里声明 llm')
+  const purpose = opts.purpose ?? 'wiki-chat'
+  return async function chat({ system, user, maxTokens = 1600 }) {
+    const provider = opts.model?.provider ?? await defaultProvider(ctx)
+    const model = opts.model?.model ?? await defaultModel(ctx, provider)
+    const messages = []
+    if (system) messages.push({ role: 'system', content: [{ type: 'text', text: system }] })
+    messages.push({ role: 'user', content: [{ type: 'text', text: user }] })
+    let text = ''
+    let promptTokens = 0
+    let completionTokens = 0
+    const stream = ctx.llm.stream({ provider, model, messages, maxTokens, purpose })
+    for await (const chunk of stream) {
+      if (chunk.type === 'text-delta') text += chunk.text
+      else if (chunk.type === 'usage') {
+        promptTokens = chunk.usage?.inputTokens ?? 0
+        completionTokens = chunk.usage?.outputTokens ?? 0
+      } else if (chunk.type === 'finish' && chunk.reason?.kind === 'error') {
+        throw new Error(`LLM 调用失败：${chunk.reason.failure?.message ?? 'unknown'}`)
+      }
+    }
+    return { text, promptTokens, completionTokens }
+  }
+}

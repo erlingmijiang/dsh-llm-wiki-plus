@@ -1,0 +1,1977 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLM Wiki Studio</title>
+<style>
+:root{--bg:#f5f7fb;--panel:#fff;--ink:#172033;--muted:#667085;--line:#e5eaf2;--accent:#4f46e5;--accent2:#7c3aed;--good:#067647;--warn:#b54708;--bad:#b42318;--shadow:0 8px 30px rgba(16,24,40,.06)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 Inter,"Segoe UI","Microsoft YaHei",sans-serif}button,input,select{font:inherit}button{cursor:pointer}.app{min-height:100vh;display:grid;grid-template-columns:232px minmax(0,1fr)}
+.side{position:sticky;top:0;height:100vh;padding:26px 18px;background:#101828;color:#fff;display:flex;flex-direction:column}.brand{display:flex;gap:11px;align-items:center;padding:0 8px 26px}.logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#818cf8,#c084fc);display:grid;place-items:center;font-size:20px}.brand strong{font-size:16px}.brand small{display:block;color:#98a2b3;font-size:11px;letter-spacing:.08em}.nav{display:grid;gap:6px}.nav button{border:0;background:transparent;color:#cbd5e1;text-align:left;padding:11px 13px;border-radius:10px}.nav button:hover{background:#1d2939;color:#fff}.nav button.active{background:#344054;color:#fff}.sidefoot{margin-top:auto;padding:14px 10px;color:#98a2b3;font-size:12px;border-top:1px solid #344054}.sidefoot b{color:#e4e7ec}
+.main{min-width:0;padding:30px clamp(22px,4vw,54px) 50px}.top{display:flex;align-items:flex-start;gap:16px;margin-bottom:24px}.top h1{font-size:26px;line-height:1.2;margin:0 0 7px}.top p{margin:0;color:var(--muted)}.actions{margin-left:auto;display:flex;gap:9px;flex-wrap:wrap}.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;border-radius:9px;text-decoration:none}.btn:hover{border-color:#c7d2fe}.btn.primary{border:0;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2))}.view{display:none}.view.active{display:block}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;box-shadow:var(--shadow)}.stat .label{color:var(--muted);font-size:12px}.stat .value{font-size:29px;font-weight:700;margin-top:5px}.stat .hint{font-size:12px;color:var(--muted);margin-top:3px}.section{margin-top:20px}.section h2{font-size:17px;margin:0 0 4px}.section .sub{color:var(--muted);margin:0 0 14px}.hero{padding:24px;background:linear-gradient(135deg,#eef2ff,#faf5ff);border:1px solid #e0e7ff;border-radius:16px;display:flex;gap:20px;align-items:center;margin-bottom:20px}.hero h2{margin:0 0 6px;font-size:19px}.hero p{margin:0;color:#475467;max-width:760px}.hero .btn{margin-left:auto;white-space:nowrap}.health{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.health-item{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:11px;background:#fff}.dot{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none;border:1.5px solid transparent}.dot.good{background:#e7f6ec;border-color:#12b76a}.dot.warn{background:#fff4e5;border-color:#f79009}.dot.bad{background:#feeceb;border-color:#f04438}.dot.neutral{background:#f2f4f7;border-color:#98a2b3}.health-item strong{display:block}.health-item small{color:var(--muted)}.toolbar{display:flex;gap:10px;margin:14px 0}.input,.select{border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 11px}.input{flex:1;min-width:160px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}table{border-collapse:collapse;width:100%;min-width:680px}th,td{text-align:left;padding:11px 13px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);background:#f9fafb}tr:last-child td{border-bottom:0}.badge{display:inline-flex;align-items:center;border-radius:99px;padding:3px 9px;font-size:12px;background:#eef2ff;color:#4338ca}.badge.reflection{background:#fff7ed;color:#c4320a}.badge.literature{background:#ecfdf3;color:#067647}.badge.excluded{background:#f2f4f7;color:#475467}.badge.technical{background:#f2f4f7;color:#475467}.empty{text-align:center;padding:42px 20px;color:var(--muted)}.notice{padding:13px 15px;border-radius:11px;background:#fffaeb;border:1px solid #fedf89;color:#93370d;margin:10px 0}.notice.info{background:#eff8ff;border-color:#b2ddff;color:#175cd3}.notice.error{background:#fef3f2;border-color:#fecdca;color:#b42318}.list{margin:0;padding-left:20px}.list li{margin:5px 0}.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.step{position:relative;padding-top:46px}.step .num{position:absolute;top:16px;left:18px;width:24px;height:24px;border-radius:8px;background:#eef2ff;color:#4338ca;display:grid;place-items:center;font-weight:700}.step h3{font-size:15px;margin:0 0 7px}.step p{color:var(--muted);margin:0}.muted{color:var(--muted)}.ingest-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(300px,.8fr);gap:16px;align-items:start}.candidate-list{max-height:480px;overflow:auto;padding:0}.candidate{display:flex;gap:10px;align-items:center;padding:10px 13px;border-bottom:1px solid var(--line);cursor:pointer}.candidate:hover{background:#f8faff}.candidate .path{flex:1;min-width:0;word-break:break-all;font-size:12.5px}.candidate .size{font-size:11px;color:var(--muted)}.job-progress{height:7px;border-radius:99px;background:#eef2f7;overflow:hidden;margin:9px 0}.job-progress>span{display:block;height:100%;background:var(--accent);transition:width .25s}.job-head{display:flex;gap:9px;align-items:center}.job-head .sp{flex:1}.job-items{max-height:150px;overflow:auto;margin-top:8px}.job-item{display:flex;gap:7px;font-size:11.5px;color:var(--muted);padding:3px 0}.job-item .p{flex:1;word-break:break-all}.ingest-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:13px 0}.needs-list{max-height:190px;overflow:auto}.origin-note{background:#f3e8ff;color:#6941c6}.origin-source{background:#eef2ff;color:#4338ca}@media(max-width:1000px){.ingest-layout{grid-template-columns:1fr}}
+.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.setting-row{display:grid;gap:8px}.setting-row label{font-weight:650}.setting-row .desc{font-size:12px;color:var(--muted)}.setting-row input[type=number],.setting-row select{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:#fff;color:var(--ink)}.check{display:flex;gap:9px;align-items:center;font-weight:500}.check input{width:17px;height:17px}.settings-status{min-height:24px;margin-top:12px;color:var(--good)}.settings-status.error{color:var(--bad)}.settings-actions{display:flex;gap:10px;margin-top:16px}.settings-current{padding:12px 14px;border-radius:10px;background:#f8fafc;color:var(--muted);font-size:12px;margin-top:12px}.settings-wide{grid-column:1/-1}@media(max-width:800px){.settings-grid{grid-template-columns:1fr}}
+[hidden]{display:none!important}.research-options{align-items:flex-end;flex-wrap:wrap}.research-field{display:grid;gap:4px;color:var(--muted);font-size:12px}.research-field>span{font-weight:600;color:var(--ink)}.research-field .input{min-width:0}.research-plan{min-height:38px}details.advanced{margin-top:14px;color:var(--muted)}code{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}.loading{opacity:.58;pointer-events:none}
+.candidate.done{opacity:.55;cursor:default}.candidate.done:hover{background:transparent}.candidate.done .path{color:var(--muted)}.badge.done{background:#f2f4f7;color:#475467}.badge.changed{background:#fffaeb;color:#b54708}.kh-list{max-height:280px;overflow:auto;margin-top:8px}.kh-item{padding:8px 10px;border-bottom:1px solid var(--line);font-size:12.5px}.kh-item:last-child{border-bottom:0}.kh-item .t{font-weight:650}.kh-item .w{color:var(--muted);display:block}.kh-item.bad .t{color:var(--bad)}.kh-item.warn .t{color:var(--warn)}.kh-head{display:flex;gap:8px;align-items:center;margin-top:14px}.kh-head h3{margin:0;font-size:14px}.kh-head .badge{margin-left:auto}
+/* 审阅队列：三段说明 + 悬停浮窗 + 状态页签 + toast */
+.review-tabs{display:flex;gap:6px;margin:10px 0 12px}.review-tabs button{border:1px solid var(--line);background:#fff;color:var(--muted);padding:6px 12px;border-radius:8px;font-size:12.5px;cursor:pointer}.review-tabs button.active{background:#eef2ff;color:#4338ca;border-color:#c7d2fe;font-weight:600}
+.review-toolbar{display:flex;gap:8px;align-items:center;margin:6px 0 10px;flex-wrap:wrap}
+.modal-mask{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;z-index:9998;padding:20px}
+.modal-card{background:#fff;border-radius:14px;padding:18px;width:min(520px,92vw);box-shadow:0 24px 60px rgba(16,24,40,.25);display:grid;gap:10px}
+.modal-card h3{margin:0;font-size:16px}
+.modal-chips{display:flex;flex-wrap:wrap;gap:8px}
+.review-item{position:relative;border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:10px;background:#fff}.review-item .ri-title{font-weight:650;margin-bottom:3px}.review-item .ri-kind{font-size:11.5px;color:var(--muted);margin-bottom:8px}.ri-row{display:flex;gap:7px;font-size:12.5px;margin:3px 0;line-height:1.5}.ri-row .k{flex:none;color:#4338ca;font-weight:600;min-width:76px}.ri-row .v{color:var(--ink)}.ri-row.why .k{color:#b54708}.ri-row.how .k{color:#067647}.review-item .settings-actions{margin-top:10px}
+.ri-pop{position:absolute;left:0;top:100%;z-index:40;width:min(560px,90vw);background:#fff;border:1px solid #c7d2fe;border-radius:12px;box-shadow:0 12px 40px rgba(16,24,40,.18);padding:14px 16px;display:none;max-height:340px;overflow:auto}.review-item:hover .ri-pop{display:block}.ri-pop h5{margin:0 0 6px;font-size:12px;color:#4338ca}.ri-pop pre{white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:6px 0;max-height:180px;overflow:auto}.ri-pop .src{font-size:12px;color:var(--muted);margin:3px 0}
+.ri-status{display:inline-block;border-radius:99px;padding:2px 9px;font-size:11px;font-weight:600}.ri-status.accepted{background:#e7f6ec;color:#067647}.ri-status.rejected{background:#feeceb;color:#b42318}.ri-status.deferred{background:#fff4e5;color:#b54708}.ri-status.pending{background:#eef2ff;color:#4338ca}
+.toast-wrap{position:fixed;right:22px;bottom:22px;z-index:9999;display:flex;flex-direction:column;gap:10px}.toast{background:#172033;color:#fff;padding:12px 16px;border-radius:10px;box-shadow:0 10px 30px rgba(16,24,40,.25);font-size:13px;max-width:360px;animation:toastIn .18s ease}.toast.ok{background:#067647}.toast.err{background:#b42318}.toast.info{background:#175cd3}@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.review-item.busy{opacity:.6;pointer-events:none}
+.badge.retry{background:#fff4ed;color:#b93815}
+.sync-progress{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fcfcfd}
+.sync-progress[hidden]{display:none}
+.sync-bar{height:9px;border-radius:999px;background:#eef1f5;overflow:hidden}
+.sync-bar>span{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#1570ef,#53b1fd);transition:width .25s ease}
+.sync-meta{margin-top:8px;font-size:12.5px;color:var(--muted)}
+.sync-meta.bad{color:var(--bad)}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.health{grid-template-columns:1fr}.guide{grid-template-columns:1fr}.hero{align-items:flex-start;flex-direction:column}.hero .btn{margin-left:0}}
+.unknown-actions{margin-left:auto;display:flex;gap:9px;flex-wrap:wrap;align-items:center}.unknown-actions .btn{margin-left:0}.unknown-card{padding:12px 0;border-bottom:1px solid var(--line)}.unknown-card:last-child{border-bottom:0}.unknown-card-head{display:flex;gap:9px;align-items:flex-start;flex-wrap:wrap}.unknown-card-head .t{flex:1;min-width:220px;font-weight:650}.unknown-card .settings-actions{margin-top:10px;flex-wrap:wrap}.unknown-meta{display:flex;gap:7px 14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:7px}.unknown-coverage{display:grid;gap:4px;margin-top:9px;font-size:12.5px}.unknown-coverage .covered{color:var(--good)}.unknown-coverage .partial{color:var(--warn)}.unknown-coverage .missing{color:var(--bad)}.unknown-safety{white-space:pre-wrap}.unknown-scan-time{font-size:12px;color:var(--muted);margin-left:auto}.unknown-card.resolved{opacity:.76}.unknown-card.failed .t{color:var(--bad)}
+@media(max-width:720px){.app{display:block}.side{position:static;height:auto;padding:14px}.brand{padding-bottom:12px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap}.sidefoot{display:none}.main{padding:20px 14px}.top{flex-direction:column}.actions{margin-left:0}.grid{grid-template-columns:1fr 1fr}.unknown-actions{margin-left:0}.unknown-scan-time{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="brand"><div class="logo">◇</div><div><strong>LLM Wiki</strong><small>STUDIO · P2</small></div></div>
+  <nav class="nav" id="nav">
+    <button data-view="home" class="active">首页</button>
+    <button data-view="ingest">＋ 开始摄入</button>
+    <button data-view="unknown">知识空缺</button>
+    <button data-view="research">深入研究</button>
+    <button data-view="manage">人工审阅</button>
+    <button data-view="health">同步健康</button>
+    <button data-view="notes">笔记与分类</button>
+    <button data-view="nav">主题导航</button>
+    <button data-view="help">新手引导</button>
+    <button data-view="settings">⚙ 设置</button>
+  </nav>
+  <div class="sidefoot">笔记只存一份，页面按需生成。<br><b>Obsidian 只挂载 notes/</b></div>
+</aside>
+<main class="main" id="main">
+  <header class="top"><div><h1 id="title">知识库首页</h1><p id="subtitle">正在读取本机知识库…</p></div><div class="actions"><button class="btn" id="refresh">刷新</button><a class="btn primary" href="/__dsh-llm-wiki/graph" target="_blank" rel="noopener">打开知识图谱</a></div></header>
+  <div id="error"></div>
+  <section class="view active" id="view-home">
+    <div class="hero"><div><h2>从笔记到证据，不必再维护两套仓库</h2><p>这里查看知识、分类和同步状态。人类笔记留在 notes/，外部证据进入 sources/，wiki 页面由断言生成，机器记录保存在 .wiki/。</p></div><div class="actions"><button class="btn primary" data-go="ingest">开始摄入</button><button class="btn" data-go="help">第一次使用？</button></div></div>
+    <div class="grid" id="stats"></div>
+    <div class="section"><h2>需要留意</h2><p class="sub">只显示真正需要处理的状态，不用先理解本体或 JSONL。</p><div id="home-notices"></div></div>
+    <div class="section card"><h2>最近扫描的分类</h2><p class="sub">分类只看 notes/ 第一层文件夹前缀，根目录临时笔记不会入库。</p><div id="home-classes"></div></div>
+  </section>
+  <section class="view" id="view-ingest">
+    <div class="hero"><div><h2>三步启动摄入</h2><p>① 勾选有效笔记或材料 ② 选择模型 ③ 开始批量摄入。notes 直接读取，不复制成第二份 sources；PDF/PPTX/DOCX/EPUB 可在「需要先转换」里一键自动转换（插件内子智能体），图片仍需 Agent 视觉转换。</p></div><button class="btn" id="intake-scan">重新扫描</button></div>
+    <div id="intake-error"></div>
+    <div class="ingest-layout">
+      <div>
+        <div class="card">
+          <div class="toolbar"><input class="input" id="intake-query" placeholder="过滤文件路径…"><select class="select" id="intake-filter"><option value="all">全部文本</option><option value="todo">仅未处理</option><option value="notes">仅笔记</option><option value="source">仅外部材料</option></select><label class="check" style="font-weight:500;font-size:12.5px"><input type="checkbox" id="intake-reprocess">允许重摄已处理</label></div>
+          <div class="ingest-actions"><button class="btn" id="intake-all">全选当前结果</button><span class="muted" id="intake-selected">已选 0 个</span><span class="muted" id="intake-processed-hint" style="font-size:12px"></span><span style="flex:1"></span><select class="select" id="intake-model" title="本次摄入模型"></select><button class="btn primary" id="intake-start">开始批量摄入</button></div>
+          <div class="candidate-list" id="candidate-list"><div class="empty">正在扫描可摄入文件…</div></div>
+        </div>
+        <div class="section card" id="needs-card" hidden><h2>需要先转换 <button class="btn" id="needs-convert-all" style="margin-left:8px">全部自动转换</button></h2><p class="sub">PDF/PPTX/DOCX/EPUB 由插件内子智能体一键转换（不创建 DSH 会话、不占子代理）；图片仍需对话 Agent 视觉转换。</p><div class="needs-list" id="needs-list"></div></div>
+      </div>
+      <div class="card"><div class="job-head"><strong>摄入队列</strong><span class="sp"></span><button class="btn" id="jobs-refresh">刷新进度</button><button class="btn" id="jobs-clear">清理已结束</button></div><div id="jobs-list"><div class="empty">还没有摄入任务</div></div></div>
+    </div>
+  </section>
+  <section class="view" id="view-notes">
+    <div class="toolbar"><input class="input" id="note-query" placeholder="搜索目录或分类…"><select class="select" id="note-filter"><option value="all">全部类别</option><option value="note">主笔记</option><option value="literature">第三方文献</option><option value="reflection">个人感悟</option><option value="excluded">已排除</option><option value="technical">技术目录</option></select></div>
+    <div id="notes-warnings"></div><div id="notes-table"></div>
+  </section>
+  <section class="view" id="view-health">
+    <div class="section card"><h2>同步健康</h2><p class="sub">watcher 只更新笔记结构索引；语义同步由你手动发起。changeset、seq 与 render-stale 在这里可见。</p><div class="health" id="health-list"></div>
+      <div class="settings-actions"><button class="btn primary" id="sync-dirty">同步全部待同步笔记</button><span class="muted" id="sync-hint" style="font-size:12px;align-self:center"></span><button class="btn" id="changes-refresh">刷新变更记录</button></div>
+      <div class="sync-progress" id="sync-progress" hidden><div class="sync-bar"><span id="sync-bar-fill"></span></div><div class="sync-meta" id="sync-meta"></div></div>
+      <div class="settings-status" id="sync-status"></div><div id="version-summary" class="settings-current"></div><div class="kh-list" id="changes-list"></div>
+    </div>
+    <div class="section card"><h2>知识健康：冲突 / 多义 / 缺口</h2><p class="sub">零模型成本的结构诊断。冲突与多义只列嫌疑，改断言/拆义项请到「人工审阅」走提案；缺口可在图谱中以空心节点查看。</p>
+      <div class="kh-head"><h3>断言冲突</h3><span class="badge" id="kh-conflicts-count">0</span></div><div class="kh-list" id="kh-conflicts"></div>
+      <div class="kh-head"><h3>一词多义嫌疑</h3><span class="badge" id="kh-polysemy-count">0</span></div><div class="kh-list" id="kh-polysemy"></div>
+      <div class="kh-head"><h3>结构缺口</h3><span class="badge" id="kh-gaps-count">0</span></div><div class="kh-list" id="kh-gaps"></div>
+    </div>
+    <div class="section card"><h2>目录边界</h2><p class="sub">Obsidian 只需要挂载 notes/；其余目录不会进入 Obsidian 图谱。</p><div id="layout-list"></div></div>
+    <div class="section card"><h2>知识演化：熵指标与周变更</h2><p class="sub">零模型成本的只读快照。历史熵比例不可重建，趋势只含周变更量；当前快照才是熵指标。</p>
+      <div class="settings-actions"><button class="btn" id="evolution-refresh">刷新</button></div>
+      <div class="settings-status" id="evolution-status"></div>
+      <div class="health" id="entropy-list"></div><div class="kh-list" id="trend-list"></div>
+    </div>
+    <div class="section card"><h2>旧库迁移</h2><p class="sub">旧 raw/sources 复制进内容寻址目录（原件保留、不硬删）；先备份后迁移，备份在库根 backups/。真实库动手前请先用轻量副本演练（scripts/p3-migration-rehearsal.mjs）。</p>
+      <div class="settings-actions"><button class="btn" id="migration-plan">预览迁移计划</button><button class="btn primary" id="migration-apply">备份并迁移</button><button class="btn" id="migration-verify">核对迁移</button></div>
+      <div class="settings-status" id="migration-status"></div><div class="kh-list" id="migration-list"></div>
+    </div>
+  </section>
+  <section class="view" id="view-nav">
+    <div class="section card"><h2>主题树导航</h2><p class="sub">从已审阅断言生成的可重建派生物，与断言语义边分表分文件；零模型成本。导航抖动过大时标 fallback，建议退回平面检索。</p>
+      <div class="settings-actions"><button class="btn primary" id="nav-rebuild">重建主题树</button><button class="btn" id="nav-refresh">刷新</button></div>
+      <div class="settings-status" id="nav-status"></div>
+      <div id="nav-tree" class="kh-list"></div>
+      <div class="kh-head"><h3>跨主题软链接</h3><span class="badge" id="nav-edges-count">0</span></div><div class="kh-list" id="nav-edges"></div>
+    </div>
+    <div class="section card"><h2>研究技能包（蒸馏导出）</h2><p class="sub">只读断言蒸馏到 wiki/skills/ 导出目录：适用范围 / 研究步骤 / 证据约束 / 退出条件 / 未知项 + 版本标注。绝不写回断言；失效只重建导出物。</p>
+      <div class="settings-actions"><button class="btn primary" id="skill-distill">重建技能导出</button></div>
+      <div class="settings-status" id="skill-status"></div><div class="kh-list" id="skill-list"></div>
+    </div>
+    <div class="section card"><h2>压缩与归档提案</h2><p class="sub">扫描历史断言归档、休眠实体、取代链折叠与重复 active 报告。只产提案；在「人工审阅」页接受后才执行，留 changeset 可撤销，不物理删除。</p>
+      <div class="settings-actions"><button class="btn primary" id="compact-scan">扫描并入队提案</button></div>
+      <div class="settings-status" id="compact-status"></div>
+    </div>
+    <div class="section card"><h2>待复验（stale）</h2><p class="sub">到期只标 stale，不自动退休、不自动删除。对照当前证据后可由 Agent 执行 wiki_verify 复验，或在「人工审阅」页接受 reverify 提案。</p>
+      <div class="settings-actions"><button class="btn" id="stale-refresh">刷新清单</button></div>
+      <div class="settings-status" id="stale-status"></div><div class="kh-list" id="stale-list"></div>
+    </div>
+  </section>
+  <section class="view" id="view-research">
+    <div class="hero"><div><h2>深入研究</h2><p>一个问题就能发起：Agent 自己多轮检索/阅读，最后归档为笔记 + 证据 + 断言提案；需要万字长报告时切到 U深研 重型后端。两者共用同一任务列表与归档/提案规则。</p></div><button class="btn" id="research-refresh">刷新</button></div>
+    <div id="research-error"></div>
+    <div class="section card"><h2>发起研究</h2><p class="sub" id="research-backend-sub">输入问题即可：Agent 会在插件内自动多轮检索/阅读并归档；需要托管的长报告时切到「重型深研」。</p>
+      <div class="toolbar">
+        <input class="input" id="rt-question" placeholder="输入研究问题或主题…" style="flex:1;min-width:240px">
+        <select class="select" id="rt-backend" aria-label="研究模式"><option value="agent">深度研究（Agent 多轮）</option><option value="unifuncs">重型深研（U深研）</option></select>
+        <button class="btn primary" id="rt-start">发送</button>
+      </div>
+      <details id="rt-advanced" style="margin-top:8px"><summary class="muted" style="cursor:pointer">高级设置</summary>
+        <div id="rt-agent-options" class="toolbar research-options" style="margin-top:6px">
+          <label class="research-field" for="rt-rounds"><span>最大轮数</span><input class="input" id="rt-rounds" type="number" value="8" title="最大轮数（≤20）" style="width:96px"></label>
+          <label class="research-field" for="rt-sources"><span>最多来源</span><input class="input" id="rt-sources" type="number" value="20" title="最多来源（≤50）" style="width:106px"></label>
+          <label class="research-field" for="rt-provider"><span>检索工具</span><select class="select" id="rt-provider" title="检索工具"><option value="auto">自动（DSH 优先）</option></select></label>
+        </div>
+        <div class="toolbar research-options" id="rt-unifuncs-options" style="margin-top:6px" hidden>
+          <label class="research-field" for="rt-model"><span>U深研模型</span><select class="select" id="rt-model"><option value="u3-pro">u3-pro</option><option value="u3">u3</option></select></label>
+          <label class="research-field" for="rt-depth"><span>最大深度</span><input class="input" id="rt-depth" type="number" value="25" title="最大深度" style="width:106px"></label>
+          <label class="research-field" for="rt-budget"><span>Token 预算</span><input class="input" id="rt-budget" type="number" value="5000000" title="token 预算" style="width:150px"></label>
+          <label class="research-field" for="rt-length"><span>输出长度（字）</span><input class="input" id="rt-length" type="number" value="10000" title="输出长度" style="width:130px"></label>
+          <div class="research-field"><span>计划审批</span><label class="check research-plan"><input type="checkbox" id="rt-plan">先出计划</label></div>
+        </div>
+      </details>
+      <div class="settings-status" id="rt-status"></div>
+    </div>
+    <div class="section card"><h2 style="display:flex;align-items:center;gap:8px">研究任务<span style="flex:1"></span><button class="btn" id="research-restart">全部重启未完成</button><button class="btn" id="research-clear">清空</button></h2><div class="kh-list" id="rt-tasks"></div>
+      <div id="research-report-wrap" style="display:none;margin-top:10px">
+        <div class="toolbar"><span class="muted" id="research-report-path"></span><span style="flex:1"></span><button class="btn" id="research-report-close">收起</button></div>
+        <pre id="research-report" style="white-space:pre-wrap;max-height:420px;overflow:auto"></pre>
+      </div>
+    </div>
+  </section>
+  <section class="view" id="view-unknown">
+    <div class="hero"><div><h2>知识空缺</h2><p>把未知问题、原子要求、研究任务和人工审阅连成一张地图。研究归档不等于缺口解决；只有断言经人工接受并重新评估后，问题才会变为已解决。</p></div><div class="unknown-actions"><button class="btn" id="unknown-refresh">刷新</button><button class="btn" id="unknown-reevaluate">重新评估</button><button class="btn primary" id="unknown-scan">语义扫描</button></div></div>
+    <div id="unknown-error"></div>
+    <div class="grid" id="unknown-stats"></div>
+    <div class="settings-current unknown-safety" id="unknown-safety">研究产出只作为不可信笔记与证据；断言提案必须在「人工审阅」页人工接受。</div>
+    <div class="section card" id="unknown-expansion-card">
+      <div class="kh-head" style="margin-top:0"><h3>知识边界扩展</h3><span class="badge" id="unknown-expansion-count">0 次</span><span style="flex:1"></span><span class="muted" id="unknown-expansion-last">尚未扩展</span></div>
+      <p class="sub">手动从新接受的断言、未覆盖要求和结构缺口生成后续研究问题；不会自动发起研究，也不会写入断言。</p>
+      <div class="toolbar">
+        <label class="research-field" for="unknown-expand-mode"><span>生成方式</span><select class="select" id="unknown-expand-mode"><option value="rule">规则候选（零模型）</option><option value="model">模型深扫（单次确认费用）</option></select></label>
+        <label class="research-field" for="unknown-expand-max"><span>最多新问题</span><input class="input" id="unknown-expand-max" type="number" min="1" max="20" value="5" style="width:100px"></label>
+        <label class="research-field" for="unknown-expand-depth"><span>最大推导深度</span><input class="input" id="unknown-expand-depth" type="number" min="1" max="5" value="3" style="width:112px"></label>
+        <button class="btn primary" id="unknown-expand">扩展知识边界</button>
+      </div>
+      <div class="settings-status" id="unknown-expand-status" role="status"></div>
+      <div class="settings-current" id="unknown-expansion-summary">规则模式零模型成本；模型深扫每次点击前都会确认。</div>
+      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">扩展历史</summary><div class="kh-list" id="unknown-expansion-history" style="max-height:260px"></div></details>
+    </div>
+    <div class="section card"><h2>登记未知问题</h2><p class="sub">登记时会拆解原子要求并对照现有断言评估覆盖；相同问题会复用已有记录。</p>
+      <div class="toolbar"><input class="input" id="unknown-question" placeholder="输入想查清的问题或主题…" style="flex:1;min-width:240px"><button class="btn primary" id="unknown-add">登记问题</button></div>
+      <div class="settings-status" id="unknown-status" role="status"></div>
+    </div>
+    <div class="section card"><div class="kh-head" style="margin-top:0"><h3>未知问题</h3><span class="badge" id="unknown-question-count">0</span><span style="flex:1"></span><select class="select" id="unknown-stage" title="按研究阶段筛选"><option value="all">全部阶段</option><option value="open">待研究</option><option value="researching">研究中</option><option value="awaiting_review">待审阅</option><option value="archived">已归档</option><option value="failed">失败</option><option value="resolved">已解决</option></select></div>
+      <div class="kh-list" id="unknown-questions" style="max-height:none"></div>
+    </div>
+    <div class="section card"><div class="kh-head" style="margin-top:0"><h3>结构缺口</h3><span class="badge" id="unknown-structural-count">0</span></div><p class="sub">孤岛、缺页、无证据等问题来自零模型成本扫描。适合外部研究的可直接入队；结构维护问题请先到「同步健康」处理。</p><div class="kh-list" id="unknown-structural" style="max-height:none"></div></div>
+    <div class="section card"><div class="kh-head" style="margin-top:0"><h3>语义缺口</h3><span class="badge" id="unknown-semantic-count">0</span><span class="unknown-scan-time" id="unknown-scan-time">尚未进行语义扫描</span></div><p class="sub">语义扫描由模型发现「该写而没写」的主题，只产生研究线索，不直接写断言。</p><div class="kh-list" id="unknown-semantic" style="max-height:none"></div></div>
+  </section>
+  <section class="view" id="view-help">
+    <div class="guide">
+      <div class="card step"><span class="num">1</span><h3>把笔记放进分类目录</h3><p>【…】或 = … 开头是主笔记；(…) 是个人感悟；。… 是第三方文献；@ 和 . 开头会忽略。直接放根目录的文件视为草稿。</p></div>
+      <div class="card step"><span class="num">2</span><h3>让 Agent 补充受管块</h3><p>Agent 只修改自己拥有的块，不重写人类正文。你编辑过某个 Agent 块后，这个块自动转交给你，其他块仍由 Agent 维护。</p></div>
+      <div class="card step"><span class="num">3</span><h3>看当前知识，也能回看历史</h3><p>页面默认展示当前断言；被取代、驳回或退休的内容收进历史。断言过期只标记待复验，不会自动删除。</p></div>
+    </div>
+    <div class="section card"><h2>四个目录分别做什么？</h2><p class="sub">notes 是人写的，sources 是收进来的，wiki 是算出来的，.wiki 是记下来的。</p><p>分类与知识页面只读；「设置」页可以修改插件配置。摄入可从 Studio、DSH 或 Agent 发起，审阅与本体提案继续经过人工批准。</p></div>
+  </section>
+  <section class="view" id="view-manage">
+    <div class="hero"><div><h2>人工审阅与本体管理</h2><p>断言取代/撤回、本体变更必须在这里由人接受或批准后才生效；Agent 只能提案。审阅队列与本体提案集中在此处理。</p></div><button class="btn" id="manage-refresh">刷新</button></div>
+    <div id="manage-error"></div>
+    <div class="settings-grid">
+      <div class="card"><h2 style="margin:0 0 4px;font-size:16px">审阅队列</h2><p class="sub" id="review-sub">加载中…</p>
+        <div class="review-tabs" id="review-tabs"><button data-rtab="pending" class="active">待处理</button><button data-rtab="deferred">已延后</button><button data-rtab="resolved">已处理</button></div>
+        <div class="review-toolbar" id="review-toolbar"><button class="btn" id="review-multi">多选</button><span class="muted" id="review-selected-hint" style="font-size:12px"></span><span style="flex:1"></span><button class="btn primary" id="review-accept-many" hidden>接受所选</button><button class="btn" id="review-reject-many" hidden>驳回所选</button><button class="btn" id="review-defer-many" hidden>延后所选</button></div>
+        <div id="review-list"></div>
+        <div id="review-sentinel" style="height:1px"></div>
+      </div>
+      <div class="card"><h2 style="margin:0 0 4px;font-size:16px">本体提案</h2><p class="sub" id="onto-sub">加载中…</p><div id="onto-proposals"></div><div id="onto-summary" style="margin-top:12px"></div></div>
+    </div>
+  </section>
+  <section class="view" id="view-settings">
+    <div id="settings-error"></div>
+    <div class="card" id="vault-card" style="margin-top:0"></div>
+    <div class="card" id="cred-card" style="margin-top:14px"><h2 style="margin:0 0 4px;font-size:16px">外部检索与深研 Key</h2><p class="sub">优先存 DSH credentials；Host 未暴露该服务时回退到本机 0600 密钥文件（不写插件配置、不回显明文）；留空保存即清除。SearXNG 填实例 URL，其余填 API Key。</p><div id="cred-list"></div></div>
+    <div class="settings-grid" id="settings-panel" style="margin-top:14px"><div class="card">正在准备设置…</div></div>
+    <div class="settings-actions"><button class="btn primary" id="settings-save">保存设置</button><button class="btn" id="settings-reload">恢复已保存值</button></div>
+    <div class="settings-status" id="settings-status" role="status"></div>
+    <div class="settings-current">设置保存在本机插件配置中，对所有知识库生效。模型变更只影响之后发起的摄入，不会中断正在运行的任务。</div>
+  </section>
+</main>
+</div>
+<script>
+const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
+const $=id=>document.getElementById(id)
+function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
+function clear(n){while(n.firstChild)n.removeChild(n.firstChild);return n}
+const titles={home:['知识库首页','笔记、证据与当前状态'],ingest:['开始摄入','选择文件、模型并跟踪后台队列'],notes:['笔记与分类','按第一层文件夹前缀识别，不按文件名猜测'],health:['同步健康','知道哪里落后，避免版本悄悄分叉'],nav:['主题导航','主题树、技能包与压缩提案——都是可重建派生物'],research:['深入研究','DSH 自带检索优先，外部引擎按 key 降级；深研报告只作不可信证据'],unknown:['知识空缺','从未知问题到研究、审阅与证据覆盖的可追踪地图'],help:['新手引导','先会用，再逐步了解断言与本体'],manage:['人工审阅','人工审批审阅队列与本体提案'],settings:['设置','更换摄入模型，并管理检索、图谱与队列']}
+const requestedView=new URLSearchParams(location.search).get('view');if(titles[requestedView])state.view=requestedView
+function show(view){if(view!=='unknown')stopUnknownPoll();state.view=view;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('title').textContent=titles[view][0];$('subtitle').textContent=titles[view][1];if(view==='settings'){loadSettings();loadCredentials()};if(view==='ingest')loadIntake();if(view==='manage')loadManage();if(view==='nav')loadNav();if(view==='health')loadEvolution();if(view==='research')loadResearch();if(view==='unknown'){loadUnknown();loadUnknownExpansion()}}
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)))
+document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)))
+$('refresh').addEventListener('click',load)
+$('note-query').addEventListener('input',e=>{state.query=e.target.value.toLowerCase();renderNotes()})
+$('note-filter').addEventListener('change',e=>{state.filter=e.target.value;renderNotes()})
+function stat(label,value,hint){const c=node('div','card stat');c.append(node('div','label',label),node('div','value',value??0),node('div','hint',hint||''));return c}
+function notice(text,kind=''){return node('div','notice '+kind,text)}
+function renderStats(){const d=state.data,h=d.health||{},n=d.notes||{};const box=clear($('stats'));box.append(stat('有效笔记',n.index?.total??n.counts?.indexed??0,'已登记 note_id'),stat('实体',h.entities??0,'知识图谱中的对象'),stat('断言',h.claims??0,'当前与历史均保留'),stat('待复验',d.sync?.claimStale??0,'陈旧不等于被删除'))}
+function renderHome(){const d=state.data,box=clear($('home-notices'));const notices=[];if(d.legacy)notices.push(['当前库还没有 notes/。这是旧版兼容模式，可以从 DSH 概览初始化四层目录。','info']);if(d.notes?.rootFiles?.length)notices.push([`根目录有 ${d.notes.rootFiles.length} 个未归档文件，按规则不会入库。`,'']);if(d.notes?.unmatched?.length)notices.push([`发现 ${d.notes.unmatched.length} 个未分类目录，已保守排除。`,'']);if(d.sync?.noteDirty)notices.push([`${d.sync.noteDirty} 篇笔记有改动待同步。`,'']);if(d.sync?.conflicts)notices.push([`${d.sync.conflicts} 个同步冲突需要裁决。`,'']);if(!notices.length)notices.push(['目前没有发现需要处理的分类或同步问题。','info']);for(const [t,k] of notices)box.append(notice(t,k));const classes=clear($('home-classes'));const counts=d.notes?.counts||{};for(const key of ['note','literature','reflection','excluded','technical']){const b=node('span','badge '+key,`${className(key)} ${counts[key]||0}`);b.style.margin='0 8px 8px 0';classes.append(b)}if(!d.notes?.present)classes.append(node('span','muted','尚未扫描笔记区'))}
+function className(k){return {note:'主笔记',literature:'第三方文献',reflection:'个人感悟',excluded:'已排除',technical:'技术目录'}[k]||k}
+function fileCount(entry){return entry.fileCount??entry.files?.length??entry.noteCount??0}
+function renderNotes(){if(!state.data)return;const entries=state.data.notes?.entries||[];const filtered=entries.filter(e=>(state.filter==='all'||e.class===state.filter)&&(!state.query||String(e.path).toLowerCase().includes(state.query)||className(e.class).includes(state.query)));const box=clear($('notes-table'));if(!filtered.length){box.append(node('div','empty','没有符合条件的目录'));return}const wrap=node('div','table-wrap'),table=node('table'),thead=node('thead'),hr=node('tr');for(const t of ['目录','类别','笔记/文件','状态','规则说明'])hr.append(node('th','',t));thead.append(hr);table.append(thead);const tb=node('tbody');for(const e of filtered){const tr=node('tr');tr.append(node('td','',e.path));const td=node('td');td.append(node('span','badge '+e.class,className(e.class)));tr.append(td,node('td','',fileCount(e)),node('td','',e.staging?'待归档':e.optional?'可选存在':e.class==='excluded'?'不入库':'已识别'),node('td','',e.reason||'继承第一层目录规则'));tb.append(tr)}table.append(tb);wrap.append(table);box.append(wrap)}
+function renderWarnings(){const box=clear($('notes-warnings'));for(const w of state.data.notes?.warnings||[])box.append(notice(typeof w==='string'?w:w.message||w.path));for(const p of state.data.notes?.rootFiles||[])box.append(notice(`未归档：${typeof p==='string'?p:p.path||p.name}`,'info'))}
+function renderHealth(){
+  const box=clear($('health-list'))
+  for(const s of state.data.sync?.states||[]){const item=node('div','health-item');item.append(node('span','dot '+(s.tone||'neutral')));const body=node('div');body.append(node('strong','',s.label),node('small','',s.detail));item.append(body);box.append(item)}
+  const version=state.data.version||{}
+  clear($('version-summary')).append(node('span','',`当前 seq ${version.seq??0} · ${version.renderStale===null?'版本基线待建立（暂不能判断是否过期）':version.renderStale?'页面待重建（render-stale）':'页面与当前断言一致'} · watcher ${version.watcher?.watchState||'未启动'}`))
+  const pendingSync=state.data.sync?.pendingCount??0
+  $('sync-dirty').disabled=!(pendingSync>0)||state.syncRunning===true
+  // 常驻说明：按钮为什么不能点，一眼能看见，不再「点了没反应」。
+  $('sync-hint').textContent=pendingSync>0?`${pendingSync} 篇待同步`:'0 篇待同步（watcher 已对齐，无需操作）'
+  const changes=clear($('changes-list'))
+  const rows=version.recentChanges||[]
+  if(!rows.length)changes.append(node('div','empty','还没有 changeset；后续断言、同步与受管块操作会记录在这里'))
+  for(const change of rows){
+    const row=node('div','kh-item')
+    row.append(node('span','t',`#${change.seq} ${change.intent||change.id}`),node('span','w',`${change.status} · ${change.actor||'agent'} · ${change.createdAt||''}`))
+    const safe=(change.noteOps||[]).length>0&&(change.noteOps||[]).every(op=>['edit_text','edit_block','append_block'].includes(op.op))&&!(change.claimOps||[]).length
+    if(change.status==='applied'&&safe){
+      const revert=node('button','btn','预检并撤销')
+      revert.addEventListener('click',()=>revertChange(change))
+      row.append(revert)
+    }
+    changes.append(row)
+  }
+  const layout=clear($('layout-list'))
+  for(const d of state.data.layout||[]){const p=node('p');p.append(node('b','',`${d.label} · ${d.exists?'已就绪':'未创建'} `),node('span','muted',d.role));layout.append(p);const adv=node('details','advanced');const sum=node('summary','','查看本机路径');adv.append(sum,node('code','',d.path));layout.append(adv)}
+  renderKnowledge()
+}
+function renderKnowledge(){
+  const kh=state.data.knowledge||{}
+  const cf=kh.conflicts||{conflicts:[],explicit:[],total:0}
+  const py=kh.polysemy||{suspects:[],total:0}
+  const gp=kh.gaps||{gaps:[],total:0,bySeverity:{}}
+  $('kh-conflicts-count').textContent=cf.total||0
+  $('kh-polysemy-count').textContent=py.total||0
+  $('kh-gaps-count').textContent=gp.total||0
+  const cl=clear($('kh-conflicts'))
+  if(!cf.total)cl.append(node('div','empty','没有断言冲突'))
+  for(const c of cf.conflicts||[]){const d=node('div','kh-item bad');d.append(node('span','t',`${c.subjectCanonical} · ${c.predicate}（${c.mode}）`));d.append(node('span','w',c.objects.map(o=>`${o.objectCanonical}（conf ${o.conf}）`).join(' ↔ ')));cl.append(d)}
+  for(const c of cf.explicit||[]){const d=node('div','kh-item bad');d.append(node('span','t',`${c.subjectCanonical} contradicts ${c.objectCanonical}`));d.append(node('span','w','显式矛盾断言 '+c.claimId));cl.append(d)}
+  const pl=clear($('kh-polysemy'))
+  if(!py.total)pl.append(node('div','empty','没有多义嫌疑'))
+  for(const s of py.suspects||[]){const d=node('div','kh-item warn');d.append(node('span','t',`${s.canonical}（${s.kind}）`));d.append(node('span','w',s.reason+' → '+s.suggestion));pl.append(d)}
+  const gl=clear($('kh-gaps'))
+  if(!gp.total)gl.append(node('div','empty','没有结构缺口'))
+  for(const g of (gp.gaps||[]).slice(0,80)){const d=node('div','kh-item '+(g.severity==='bad'?'bad':g.severity==='warn'?'warn':''));d.append(node('span','t',g.title));d.append(node('span','w',g.why));gl.append(d)}
+  if((gp.gaps||[]).length>80)gl.append(node('div','muted',`其余 ${gp.gaps.length-80} 个从略`))
+}
+function intakeError(message,kind='error'){const box=$('intake-error');clear(box);if(message)box.append(notice(message,kind))}
+function filteredCandidates(){const q=state.intake.query.toLowerCase();return state.intake.candidates.filter(item=>(state.intake.filter==='all'||(state.intake.filter==='todo'?!item.processed:item.origin===state.intake.filter))&&(!q||item.path.toLowerCase().includes(q)))}
+function selectable(item){return !item.processed||state.intake.allowReprocess}
+function renderIntakeModel(){const select=clear($('intake-model'));const follow=node('option','','跟随设置默认模型');follow.value='';select.append(follow);for(const m of state.intake.models){const option=node('option','',`${m.providerName||m.provider} / ${m.name||m.model}`);option.value=m.provider+'::'+m.model;select.append(option)}select.value=state.intake.model;if(select.value!==state.intake.model)select.value='';state.intake.model=select.value}
+function syncSelectionUI(){
+  const items=filteredCandidates()
+  const byPath=new Map(state.intake.candidates.map(item=>[item.path,item]))
+  $('intake-selected').textContent=`已选 ${state.intake.selected.size} 个`
+  $('intake-start').disabled=state.intake.starting||!state.intake.selected.size
+  $('intake-start').textContent=state.intake.starting?'正在启动…':'开始批量摄入'
+  const pickable=items.filter(selectable)
+  const allSelected=pickable.length>0&&pickable.every(item=>state.intake.selected.has(item.path))
+  $('intake-all').textContent=allSelected?'取消全选':'全选当前结果'
+  const processedCount=state.intake.candidates.filter(item=>item.processed).length
+  const zeroClaimCount=state.intake.candidates.filter(item=>item.zeroClaimRetry).length
+  const changedCount=state.intake.candidates.filter(item=>item.contentChanged).length
+  $('intake-processed-hint').textContent=processedCount?`已处理 ${processedCount} 个（变灰沉底${state.intake.allowReprocess?'，可重摄':'，勾选「允许重摄」才能选'}）${changedCount?` · 其中 ${changedCount} 个内容已改动`:''}${zeroClaimCount?` · ${zeroClaimCount} 个上次 0 条断言可重试`:''}`:''
+  for(const input of $('candidate-list').querySelectorAll('input[type=checkbox]')){
+    const item=byPath.get(input.dataset.path)
+    input.checked=state.intake.selected.has(input.dataset.path)
+    input.disabled=item?!selectable(item):false
+    const label=input.closest('.candidate')
+    if(label&&item){label.classList.toggle('done',!!item.processed&&!state.intake.allowReprocess)}
+  }
+}
+function renderCandidates(){
+  const list=clear($('candidate-list')),items=filteredCandidates()
+  if(!items.length){list.append(node('div','empty',state.intake.candidates.length?'没有匹配的文件':'没有可摄入文本。请把正式笔记放进【主题】目录，或把材料放进 sources/incoming/。'));syncSelectionUI();return}
+  for(const item of items){const label=node('label','candidate'+(item.processed&&!state.intake.allowReprocess?' done':'')),check=node('input');check.type='checkbox';check.dataset.path=item.path;check.checked=state.intake.selected.has(item.path);check.disabled=!selectable(item);check.addEventListener('change',()=>{if(check.checked)state.intake.selected.add(item.path);else state.intake.selected.delete(item.path);syncSelectionUI()});const pathText=node('span','path',item.path);const origin=node('span','badge '+(item.origin==='notes'?'origin-note':'origin-source'),item.origin==='notes'?(item.class==='literature'?'文献':item.class==='reflection'?'感悟':'笔记'):(item.legacy?'旧源':'材料'));const size=node('span','size',(item.size/1024).toFixed(1)+'K');label.append(check,pathText,origin,size);if(item.processed){const b=node('span','badge done',`已摄入 ${item.lastClaims||0} 条`);b.title='内容哈希未变，默认不可选；勾选「允许重摄已处理」可强制重摄';label.append(b)}else if(item.zeroClaimRetry){const b=node('span','badge retry','上次 0 条，可重试');b.title='内容没变，但上次摄入没抽出任何断言；勾选后会真正重新调用模型，不会被跳过';label.append(b)}else if(item.contentChanged){const b=node('span','badge changed','内容已改动');b.title='台账哈希与当前内容不一致，建议重摄';label.append(b)}list.append(label)}
+  syncSelectionUI()
+}
+function renderNeeds(){const items=state.intake.needsProcessing;$('needs-card').hidden=!items.length;const list=clear($('needs-list'));for(const item of items.slice(0,30)){const row=node('div','job-item');row.append(node('span','badge excluded',item.kind),node('span','p',item.path));const auto=/\.(pdf|pptx|docx|epub)$/i.test(item.path);const convert=node('button','btn',auto?'自动转换':'复制转换指令');convert.addEventListener('click',()=>convertDocument(item.path,convert));row.append(convert);list.append(row)}if(items.length>30)list.append(node('div','muted',`其余 ${items.length-30} 个从略`))}
+// 插件内转换子智能体：PDF/PPTX/DOCX/EPUB 直接跑；图片等无视觉通道的类型降级为可复制指令。
+async function runConvert(rel) {
+  const r = await dshApi('convertDocument', { path: rel, confirm: true })
+  if (!r.ok) throw new Error(r.error || '转换启动失败')
+  for (let i = 0; i < 240; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    const s = await dshApi('convertStatus', {})
+    if (!s.ok) throw new Error(s.error || '查询转换状态失败')
+    const job = s.result.job
+    if (!job) throw new Error('转换状态丢失')
+    if (job.running) continue
+    if (job.error) throw new Error(job.error)
+    if (!job.result?.absolutePath) throw new Error('转换没有产出文件')
+    return job.result
+  }
+  throw new Error('转换超时：请稍后重试')
+}
+async function convertDocument(rel, btn) {
+  try {
+    const pre = await dshApi('convertDocument', { path: rel, confirm: false })
+    if (!pre.ok) throw new Error(pre.error || '无法准备转换')
+    if (!pre.result.supported) {
+      window.prompt((pre.result.reason || '该类型暂不支持自动转换') + '\n\n已生成转换指令，复制后到对话里执行：', pre.result.prompt || '')
+      return
+    }
+    if (!window.confirm('在插件内自动转换（不创建 DSH 会话、不占子代理）：\n' + rel + '\n模型分段读取后写入 sources/，完成后可重新扫描摄入。继续？')) return
+    if (btn) { btn.disabled = true; btn.textContent = '转换中…' }
+    const result = await runConvert(rel)
+    window.prompt('转换完成。绝对路径（可复制，直接粘进输入框即可）：', result.absolutePath)
+    toast('转换完成，已写入 sources/；已重新扫描。', 'ok')
+    await loadIntake(true)
+  } catch (e) {
+    toast('转换失败：' + e.message, 'err')
+    if (btn) { btn.disabled = false; btn.textContent = /\.(pdf|pptx|docx|epub)$/i.test(rel) ? '自动转换' : '复制转换指令' }
+  }
+}
+async function convertAllNeeds() {
+  const items = (state.intake.needsProcessing || []).filter((item) => /\.(pdf|pptx|docx|epub)$/i.test(item.path))
+  if (!items.length) { toast('没有可自动转换的文件', 'info'); return }
+  if (!window.confirm(`将顺序自动转换 ${items.length} 个文件（每个约 1–5 分钟）。期间不要关闭页面或重复点击。继续？`)) return
+  const btn = $('needs-convert-all')
+  btn.disabled = true
+  let ok = 0
+  const failed = []
+  for (const item of items) {
+    btn.textContent = `转换中 ${ok + failed.length + 1}/${items.length}`
+    try { await runConvert(item.path); ok++ } catch (e) { failed.push(item.path + '：' + e.message) }
+  }
+  btn.disabled = false
+  btn.textContent = '全部自动转换'
+  await loadIntake(true)
+  window.prompt(`批量转换结束：成功 ${ok}，失败 ${failed.length}`, failed.join('\n'))
+}
+function jobPercent(job){const items=job.items||[];const sum=items.reduce((n,item)=>n+(item.status==='done'||item.status==='skipped'?100:(item.percent||0)),0);return Math.round(sum/Math.max(items.length,1))}
+function jobStatus(status){return {queued:'排队中',running:'运行中',cancelling:'正在取消',completed:'已完成',completed_with_errors:'部分失败',failed:'失败',cancelled:'已取消',interrupted:'已中断'}[status]||status}
+function renderJobs(){
+  const box=$('jobs-list'),jobs=state.intake.jobs
+  if(!jobs.length){clear(box);box.append(node('div','empty','还没有摄入任务'));state.intake.jobDom.clear();return}
+  const live=new Set(jobs.map(j=>j.id))
+  for(const [id,rec] of state.intake.jobDom){if(!live.has(id)){rec.card.remove();state.intake.jobDom.delete(id)}}
+  const empty=box.querySelector('.empty');if(empty)empty.remove()
+  for(const job of jobs){
+    let rec=state.intake.jobDom.get(job.id)
+    if(!rec){rec=buildJobCard();state.intake.jobDom.set(job.id,rec);box.append(rec.card)}
+    updateJobCard(rec,job)
+  }
+}
+// 进度卡片只建一次，之后原位更新文本/进度条/条目标记：
+// 不再每次轮询重建 DOM，.job-items 的滚动位置得以保留（修复滚动回顶 bug）。
+function buildJobCard(){
+  const card=node('div','card');card.style.marginBottom='10px'
+  const head=node('div','job-head');const statusEl=node('strong','');const countEl=node('span','muted','');const spacer=node('span','sp');head.append(statusEl,countEl,spacer)
+  const actions=node('span');actions.style.display='flex';actions.style.gap='9px';head.append(actions)
+  card.append(head)
+  const bar=node('div','job-progress'),fill=node('span');bar.append(fill);card.append(bar)
+  const pctEl=node('div','muted','');card.append(pctEl)
+  const items=node('div','job-items');card.append(items)
+  return {card,statusEl,countEl,actions,fill,pctEl,items,itemDom:new Map(),actionKey:null}
+}
+function updateJobCard(rec,job){
+  rec.statusEl.textContent=jobStatus(job.status)
+  const items = job.items || []
+  const doneCount = items.filter(i => i.status === 'done').length
+  const skippedCount = items.filter(i => i.status === 'skipped').length
+  const failedCount = items.filter(i => i.status === 'failed').length
+  const runningCount = items.filter(i => i.status === 'running').length
+  // 计数实时化：不再等整批结束才汇总（修复「一直 0/n」）。
+  rec.countEl.textContent = `${doneCount + skippedCount}/${job.total}` +
+    (failedCount ? ` · 失败 ${failedCount}` : '') +
+    (runningCount ? ` · 运行中 ${runningCount}` : '')
+  const pct=jobPercent(job)
+  rec.fill.style.width=pct+'%'
+  rec.pctEl.textContent=`${pct}% · ${job.model||'跟随默认模型'}`
+  const want=[]
+  if(job.status==='running'||job.status==='queued')want.push(['取消','cancel'])
+  if((job.items||[]).some(i=>i.status==='failed'))want.push(['重试失败项','retry'])
+  if(['interrupted','cancelled','failed','completed_with_errors'].includes(job.status))want.push(['继续未完成','resume'])
+  const key=want.map(w=>w[1]).join(',')
+  if(key!==rec.actionKey){rec.actionKey=key;clear(rec.actions);for(const [label,action] of want){const b=node('button','btn',label);b.addEventListener('click',()=>intakeAction(action,{id:job.id}));rec.actions.append(b)}}
+  const seen=new Set()
+  for(const item of job.items||[]){
+    const k=item.source;seen.add(k)
+    let ir=rec.itemDom.get(k)
+    if(!ir){const row=node('div','job-item');const mark=node('span','');const p=node('span','p',item.source);const right=node('span','');row.append(mark,p,right);ir={row,mark,right,warn:null,warnP:null};rec.itemDom.set(k,ir);rec.items.append(row)}
+    ir.mark.textContent=item.status==='done'?'✓':item.status==='skipped'?'↷':item.status==='failed'?'✕':item.status==='running'?'…':'·'
+    ir.right.textContent=item.status==='done'?`${item.claims||0} 条`:item.status==='skipped'?'跳过':item.status==='failed'?'失败':`${item.percent||0}%`
+    if(item.error)ir.row.title=item.error;else ir.row.removeAttribute('title')
+    const diag=item.diagnostics||null
+    const diagText=diag?`（尝试 ${diag.attempts||1} 次 · 输出 ${diag.outputKind||'未知'} · 推理 ${diag.reasoningChars||0} 字 · finish ${diag.finishReason||'未知'}${item.parsed!==undefined?` · 解析 ${item.parsed} 条 / 闸门拒 ${item.writeErrors||0} 条`:''}）`:''
+    const warnText=item.warning?('⚠ '+item.warning+diagText):''
+    if(warnText){if(!ir.warn){ir.warn=node('div','job-item');ir.warn.style.color='var(--warn)';ir.warnP=node('span','p','');ir.warn.append(ir.warnP);ir.row.after(ir.warn)}ir.warnP.textContent=warnText;ir.warn.title=diag?JSON.stringify(diag):''}
+    else if(ir.warn){ir.warn.remove();ir.warn=null;ir.warnP=null}
+  }
+  for(const [k,ir] of rec.itemDom){if(!seen.has(k)){ir.row.remove();if(ir.warn)ir.warn.remove();rec.itemDom.delete(k)}}
+}
+async function loadJobs(){if(state.intake.loadingJobs)return;state.intake.loadingJobs=true;try{const response=await fetch('studio-ingest?view=jobs&token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'读取队列失败');state.intake.jobs=body.result.jobs||[];renderJobs()}catch(e){intakeError(e.message)}finally{state.intake.loadingJobs=false}}
+async function loadIntake(force=false){
+  if(state.intake.loading)return
+  if(state.intake.loaded&&!force){renderCandidates();renderJobs();renderIntakeModel();return}
+  state.intake.loading=true;intakeError('')
+  try{const response=await fetch('studio-ingest?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'扫描失败');const result=body.result;state.intake.candidates=result.candidates||[];state.intake.needsProcessing=result.needsProcessing||[];state.intake.rootFiles=result.rootFiles||[];state.intake.unmatched=result.unmatched||[];state.intake.jobs=result.jobs||[];state.intake.models=result.models||[];state.intake.loaded=true;const valid=new Set(state.intake.candidates.map(item=>item.path));for(const p of [...state.intake.selected])if(!valid.has(p))state.intake.selected.delete(p);if(!state.intake.modelInitialized){state.intake.model=result.defaultModel?result.defaultModel.provider+'::'+result.defaultModel.model:'';state.intake.modelInitialized=true}renderIntakeModel();renderCandidates();renderNeeds();renderJobs();if(state.intake.rootFiles.length)intakeError(`根目录有 ${state.intake.rootFiles.length} 个草稿被排除；正式笔记请移动到【主题】等目录。`,'info');if(result.modelsError)intakeError('模型列表读取失败：'+result.modelsError)}catch(e){intakeError(e.message)}finally{state.intake.loading=false}
+}
+async function intakeAction(action,payload){
+  intakeError('');try{const response=await fetch('studio-ingest',{method:'POST',headers:{'content-type':'application/json','x-wiki-studio-token':studioToken()},body:JSON.stringify({action,payload})});const body=await response.json();if(!body.ok)throw new Error(body.error||'操作失败');state.intake.jobs=body.result.jobs||[];renderJobs();if(action==='start'){state.intake.selected.clear();syncSelectionUI();intakeError(`已启动 ${body.result.actionResult.total} 个文件的摄入，进度会在这里持续更新。`,'info')}else if(action==='clear'){intakeError('已清理结束的任务。','info')}return body.result.actionResult}catch(e){intakeError(e.message);throw e}
+}
+$('intake-query').addEventListener('input',event=>{state.intake.query=event.target.value;renderCandidates()})
+$('intake-filter').addEventListener('change',event=>{state.intake.filter=event.target.value;renderCandidates()})
+$('intake-reprocess').addEventListener('change',event=>{state.intake.allowReprocess=event.target.checked;if(!state.intake.allowReprocess){for(const item of state.intake.candidates){if(item.processed)state.intake.selected.delete(item.path)}}renderCandidates()})
+$('intake-all').addEventListener('click',()=>{const items=filteredCandidates().filter(selectable),all=items.length&&items.every(item=>state.intake.selected.has(item.path));for(const item of items){if(all)state.intake.selected.delete(item.path);else state.intake.selected.add(item.path)}syncSelectionUI()})
+$('intake-model').addEventListener('change',event=>{state.intake.model=event.target.value})
+$('intake-start').addEventListener('click',async()=>{const sources=[...state.intake.selected];if(!sources.length){intakeError('先勾选至少一个文本文件');return}if(sources.length>20&&!window.confirm(`本次选择了 ${sources.length} 个文件，超过默认单批 20 个。确认全部摄入？`))return;state.intake.starting=true;syncSelectionUI();const parts=state.intake.model?state.intake.model.split('::'):[];try{await intakeAction('start',{sources,provider:parts[0]||undefined,model:parts[1]||undefined,all:sources.length>20||undefined})}catch{}finally{state.intake.starting=false;syncSelectionUI()}})
+$('intake-scan').addEventListener('click',()=>loadIntake(true))
+$('needs-convert-all').addEventListener('click', convertAllNeeds)
+$('jobs-refresh').addEventListener('click',loadJobs)
+$('jobs-clear').addEventListener('click',()=>intakeAction('clear',{}).catch(()=>{}))
+setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
+  function dshApi(action, payload) {
+    return fetch('/__dsh-llm-wiki/api-v1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: action, payload: payload || {} }) }).then(function (r) { return r.json() })
+  }
+
+  // ── 管理：审阅队列 + 本体提案（人工审批）──
+  // 管理页：分页懒加载（每次 10 条）+ 视口触发 AI 解读 + 多选批量操作
+  function emptyManagePage() { return { items: [], total: 0, offset: 0, hasMore: true, loading: false } }
+  state.manage = {
+    loading: false, onto: null, tab: 'pending',
+    pages: { pending: emptyManagePage(), deferred: emptyManagePage(), resolved: emptyManagePage() },
+    counts: { pending: 0, deferred: 0, resolved: 0 },
+    multi: false, selected: new Set(),
+    insightRequested: new Set(), insightTimer: null, insightTick: 0, insightStats: null,
+    renderedTab: null, renderedCount: 0, renderedMulti: null,
+  }
+
+  // toast 即时反馈
+  function toast(msg, kind) {
+    var wrap = document.querySelector('.toast-wrap')
+    if (!wrap) { wrap = node('div', 'toast-wrap'); document.body.append(wrap) }
+    var t = node('div', 'toast ' + (kind || ''), msg)
+    wrap.append(t)
+    setTimeout(function () { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(function () { t.remove() }, 320) }, 3200)
+  }
+
+  // P2：手动同步与安全文本撤销（先预检，再确认，最后才 write:true）
+  // 批量同步进度：Host 只在内存记状态，这里每秒轮询画进度条，长任务不再是黑盒。
+  function renderSyncProgress(status) {
+    const running = status?.running === true
+    const total = Number(status?.total) || 0
+    const done = Number(status?.done) || 0
+    const failed = Number(status?.failed) || 0
+    const visible = running || done > 0 || Boolean(status?.finishedAt)
+    $('sync-progress').hidden = !visible
+    const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+    $('sync-bar-fill').style.width = percent + '%'
+    const parts = []
+    if (running) parts.push(total > 0 ? `已处理 ${done}/${total} 篇` : '正在扫描待同步笔记…')
+    else if (total > 0) parts.push(`已完成 ${done}/${total} 篇`)
+    if (failed > 0) parts.push(`失败 ${failed} 篇`)
+    if (running && status?.current) parts.push('当前：notes/' + status.current)
+    if (!running && status?.error) parts.push('错误：' + status.error)
+    $('sync-meta').textContent = parts.join(' · ')
+    $('sync-meta').classList.toggle('bad', failed > 0 || Boolean(status?.error))
+  }
+  async function pollNoteSync() {
+    try {
+      const body = await dshApi('noteSyncStatus', {})
+      if (body?.ok) { state.syncStatus = body.result; renderSyncProgress(body.result) }
+    } catch { /* 轮询失败不打断同步本身 */ }
+  }
+  // 页面重载/换标签后接管仍在跑的批量同步：进度条不会因为刷新就消失。
+  async function resumeNoteSync(){
+    try{
+      const body=await dshApi('noteSyncStatus',{})
+      const s=body?.ok?body.result:null
+      if(!s?.running){ $('sync-progress').hidden=true; return }
+      state.syncRunning=true
+      renderSyncProgress(s)
+      if(state.data) renderHealth()
+      const timer=setInterval(async()=>{
+        const next=await dshApi('noteSyncStatus',{}).catch(()=>null)
+        const st=next?.ok?next.result:null
+        if(!st) return
+        renderSyncProgress(st)
+        if(st.running) return
+        clearInterval(timer)
+        state.syncRunning=false
+        if(st.total>0) toast(`同步已结束：${st.total-(st.failed||0)} 篇成功，${st.failed||0} 篇失败。`,st.failed?'err':'ok')
+        await load()
+      },1000)
+    }catch{ /* 恢复进度失败不影响页面其余功能 */ }
+  }
+  async function syncAllDirty() {
+    if (state.syncRunning) return
+    const pendingCount = state.data?.sync?.pendingCount ?? 0
+    if (!(pendingCount > 0)) { toast('当前没有待同步的笔记；watcher 已对齐。', 'info'); return }
+    if (!window.confirm(`将串行处理 ${pendingCount} 篇待同步/已删除笔记。只有变化段会调用模型，detached 只出审阅提案。确认开始？`)) return
+    state.syncRunning = true
+    $('sync-status').classList.remove('error')
+    $('sync-status').textContent = '正在逐篇同步，请保持 Studio 打开…'
+    state.syncStatus = { running: true, total: pendingCount, done: 0, failed: 0, current: null }
+    renderSyncProgress(state.syncStatus)
+    renderHealth()
+    const timer = setInterval(pollNoteSync, 1000)
+    try {
+      const body = await dshApi('syncNote', { allDirty: true })
+      if (!body.ok) throw new Error(body.error || '同步失败')
+      await pollNoteSync()
+      const rows = Array.isArray(body.result) ? body.result : [body.result]
+      const failed = rows.filter((row) => row?.status === 'failed').length
+      $('sync-status').textContent = `同步结束：${rows.length - failed} 篇成功，${failed} 篇失败。`
+      if (failed) { $('sync-status').classList.add('error'); toast('有笔记同步失败，请查看状态后重试。', 'err') }
+      else toast('待同步笔记已完成增量同步。', 'ok')
+      await load()
+    } catch (error) {
+      $('sync-status').textContent = '同步失败：' + error.message
+      $('sync-status').classList.add('error')
+      toast('同步失败：' + error.message, 'err')
+    } finally {
+      clearInterval(timer)
+      state.syncRunning = false
+      if (state.data) renderHealth()
+    }
+  }
+  async function revertChange(change) {
+    try {
+      const preview = await dshApi('revertChangeset', { id: change.id, write: false })
+      if (!preview.ok) throw new Error(preview.error || '预检失败')
+      const paths = (preview.result?.plans ?? preview.result?.noteOps ?? change.noteOps ?? []).map((op) => op.path ?? op.relativePath).filter(Boolean)
+      if (!window.confirm(`预检通过。确定把 ${change.id} 撤销到之前文本吗？\n${paths.join('\n') || change.intent}`)) return
+      const applied = await dshApi('revertChangeset', { id: change.id, write: true })
+      if (!applied.ok) throw new Error(applied.error || '撤销失败')
+      toast('已安全撤销文本变更，并追加 reversal 记录。', 'ok')
+      await load()
+    } catch (error) { toast('不能撤销：' + error.message, 'err') }
+  }
+  $('sync-dirty').addEventListener('click', syncAllDirty)
+  $('changes-refresh').addEventListener('click', load)
+
+  // ── P2-6/8 + P3：主题导航 / 技能导出 / 压缩提案 / 待复验 ──
+  state.nav = { loading: false, index: null, stale: false, hint: '', skills: null, staleItems: [], staleTotal: 0, policy: null }
+  async function loadNav() {
+    if (state.nav.loading) return
+    state.nav.loading = true
+    $('nav-status').textContent = '正在读取导航索引…'
+    try {
+      const [nav, skills, fresh] = await Promise.all([
+        dshApi('navigation', {}), dshApi('skillIndex', {}), dshApi('freshness', {}),
+      ])
+      if (nav.ok) { state.nav.index = nav.result.index; state.nav.stale = !!nav.result.stale; state.nav.hint = nav.result.hint || '' }
+      if (skills.ok) state.nav.skills = skills.result
+      if (fresh.ok) { state.nav.staleItems = fresh.result.items || []; state.nav.staleTotal = fresh.result.total || 0; state.nav.policy = fresh.result.policy || null }
+      renderNav()
+    } catch (e) { $('nav-status').textContent = '读取失败：' + e.message }
+    finally { state.nav.loading = false }
+  }
+  function renderNavTree(nodes, depth, box) {
+    for (const n of nodes || []) {
+      const row = node('div', 'kh-item')
+      row.style.paddingLeft = (depth * 18) + 'px'
+      row.append(node('span', 't', `${n.topic}（${n.claimCount ?? 0} 条断言）`), node('span', 'w', `${(n.entityIds || []).length} 个实体`))
+      box.append(row)
+      if (n.children?.length) renderNavTree(n.children, depth + 1, box)
+    }
+  }
+  function renderNav() {
+    const idx = state.nav.index
+    const status = []
+    if (!idx) status.push(state.nav.hint || '导航索引尚未构建')
+    else {
+      status.push(`构建于 ${idx.builtAt || '未知'}`)
+      if (state.nav.stale) status.push('断言已更新，建议重建')
+      if (idx.fallback) status.push('⚠ 导航抖动过大（fallback），建议退回平面检索')
+    }
+    $('nav-status').textContent = status.join(' · ')
+    const tree = clear($('nav-tree'))
+    if (!idx) tree.append(node('div', 'empty', '点「重建主题树」从已审阅断言生成'))
+    else if (!(idx.tree || []).length) tree.append(node('div', 'empty', '还没有 active 断言，主题树为空'))
+    else renderNavTree(idx.tree, 0, tree)
+    const edges = clear($('nav-edges'))
+    const list = idx?.navEdges || []
+    $('nav-edges-count').textContent = list.length
+    if (!list.length) edges.append(node('div', 'empty', '没有跨主题软链接'))
+    for (const e of list) {
+      const row = node('div', 'kh-item')
+      row.append(node('span', 't', `${e.from} → ${e.to}`), node('span', 'w', `${e.kind} · ${e.reason || ''}`))
+      edges.append(row)
+    }
+    const skills = state.nav.skills
+    const sbox = clear($('skill-list'))
+    const pkgs = skills?.packages || skills?.items || []
+    if (!skills) sbox.append(node('div', 'empty', '技能导出尚未构建'))
+    else if (!pkgs.length) sbox.append(node('div', 'empty', '没有满足蒸馏条件的主题（≥3 条 active 断言）'))
+    for (const p of pkgs) {
+      const row = node('div', 'kh-item')
+      row.append(node('span', 't', p.slug || p.topic || ''), node('span', 'w', `${p.claimCount ?? '?'} 条断言 · ${p.stale ? '已过期，建议重建' : '与当前断言一致'}`))
+      sbox.append(row)
+    }
+    $('skill-status').textContent = skills ? `导出目录 wiki/skills/ · ${pkgs.length} 个技能包` : '点「重建技能导出」生成'
+    const st = clear($('stale-list'))
+    $('stale-status').textContent = `${state.nav.staleTotal} 条待复验` + (state.nav.policy ? ` · 默认 note ${state.nav.policy.note} / literature ${state.nav.policy.literature} / reflection ${state.nav.policy.reflection} 天` : '')
+    if (!state.nav.staleItems.length) st.append(node('div', 'empty', '没有到期断言'))
+    for (const s of state.nav.staleItems) {
+      const row = node('div', 'kh-item')
+      row.append(node('span', 't', `${s.id}（${s.source_class || 'note'}）`), node('span', 'w', `逾期 ${s.overdue_days ?? 0} 天 · verify_after ${s.verify_after || ''}`))
+      st.append(row)
+    }
+  }
+  $('nav-rebuild').addEventListener('click', async () => {
+    $('nav-status').textContent = '正在重建主题树…'
+    try {
+      const body = await dshApi('navigation', { rebuild: true })
+      if (!body.ok) throw new Error(body.error || '重建失败')
+      state.nav.index = body.result.index; state.nav.stale = false
+      renderNav()
+      toast(body.result.fallback ? '已重建，但抖动过大标记 fallback。' : '主题树已重建。', body.result.fallback ? 'err' : 'ok')
+    } catch (e) { $('nav-status').textContent = '重建失败：' + e.message; toast('重建失败：' + e.message, 'err') }
+  })
+  $('nav-refresh').addEventListener('click', loadNav)
+  $('skill-distill').addEventListener('click', async () => {
+    $('skill-status').textContent = '正在蒸馏导出…'
+    try {
+      const body = await dshApi('distillSkills', {})
+      if (!body.ok) throw new Error(body.error || '导出失败')
+      toast(`技能导出已重建：${body.result.written ?? body.result.packages?.length ?? 0} 个包。`, 'ok')
+      await loadNav()
+    } catch (e) { $('skill-status').textContent = '导出失败：' + e.message; toast('导出失败：' + e.message, 'err') }
+  })
+  $('compact-scan').addEventListener('click', async () => {
+    $('compact-status').textContent = '正在扫描压缩候选…'
+    try {
+      const body = await dshApi('compactScan', {})
+      if (!body.ok) throw new Error(body.error || '扫描失败')
+      const r = body.result
+      $('compact-status').textContent = `扫描 ${r.scanned ?? r.total ?? 0} 个候选：新入队 ${r.queued ?? 0} 条提案，跳过重复 ${r.skipped ?? 0} 条。`
+      toast('压缩提案已入队，请到「人工审阅」页接受。', 'ok')
+    } catch (e) { $('compact-status').textContent = '扫描失败：' + e.message; toast('扫描失败：' + e.message, 'err') }
+  })
+  $('stale-refresh').addEventListener('click', loadNav)
+
+  // ── 研究：单一入口（Agent 多轮 / U深研 重型），统一任务卡片 ──
+  state.research = { tasks: [], loading: false, pollTimer: null, providersLoaded: false }
+  function researchError(msg) { const box = $('research-error'); clear(box); if (msg) box.append(notice(msg, 'error')) }
+  const RESEARCH_STATUS_LABEL = { open: '排队中', researching: '进行中', pending: 'U深研 运行中', completed: '已保存', archived: '已保存', cancelled: '已取消', failed: '失败' }
+  const RESEARCH_ACTIVE = new Set(['open', 'researching', 'pending'])
+  function taskDocRel(task) { return task.noteRel || task.reportRel || null }
+  function chooseDialog(title, choices) {
+    return new Promise((resolve) => {
+      const overlay = node('div')
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9999;display:flex;align-items:center;justify-content:center'
+      const box = node('div', 'card')
+      box.style.minWidth = '320px'; box.style.padding = '16px'
+      box.append(node('div', '', title))
+      const rows = node('div', 'settings-actions'); rows.style.marginTop = '10px'
+      const close = (value) => { overlay.remove(); resolve(value) }
+      for (const choice of choices) {
+        const button = node('button', 'btn' + (choice.primary ? ' primary' : ''), choice.label)
+        button.addEventListener('click', () => close(choice.value))
+        rows.append(button)
+      }
+      const cancel = node('button', 'btn', '取消')
+      cancel.addEventListener('click', () => close(null))
+      rows.append(cancel)
+      box.append(rows)
+      overlay.append(box)
+      document.body.append(overlay)
+    })
+  }
+  async function clearResearchQueue() {
+    const mode = await chooseDialog('清空研究任务（进行中的任务始终保留，笔记/报告文件也不会删除）', [
+      { label: '清除已完成', value: 'done' },
+      { label: '清除所有（保留进行中）', value: 'all', primary: true },
+    ])
+    if (!mode) return
+    try {
+      const r = await dshApi('researchClear', { mode })
+      if (!r.ok) throw new Error(r.error || '清空失败')
+      toast(`已清除 ${r.result.deleted} 个任务，保留 ${r.result.keptActive ?? 0} 个进行中的任务`, 'ok')
+      await loadResearch()
+    } catch (e) { toast('清空失败：' + e.message, 'err') }
+  }
+  async function restartResearchQueue() {
+    try {
+      const r = await dshApi('researchRestartUnfinished', {})
+      if (!r.ok) throw new Error(r.error || '重启失败')
+      toast(`已重启 ${r.result.restarted} 个未完成任务`, 'ok')
+      await loadResearch()
+    } catch (e) { toast('重启失败：' + e.message, 'err') }
+  }
+  async function loadResearch() {
+    if (state.research.loading) return
+    state.research.loading = true
+    try {
+      if (!state.research.providersLoaded) {
+        try {
+          const info = await dshApi('searchProviders', {})
+          if (info.ok) {
+            const select = $('rt-provider')
+            for (const provider of (info.result.providers || []).filter((p) => p.available)) {
+              const option = node('option', '', `检索：${provider.label}`)
+              option.value = provider.id
+              select.append(option)
+            }
+          }
+        } catch { /* 检索工具信息拿不到时保持 auto */ }
+        state.research.providersLoaded = true
+      }
+      const tasks = await dshApi('researchTasks', {})
+      if (!tasks.ok) throw new Error(tasks.error || '读取研究任务失败')
+      state.research.tasks = tasks.result.tasks || []
+      renderResearchTasks()
+      scheduleResearchPoll()
+    } catch (e) { researchError(e.message) }
+    finally { state.research.loading = false }
+  }
+  function scheduleResearchPoll() {
+    if (state.research.pollTimer) return
+    const active = () => state.research.tasks.some((t) => RESEARCH_ACTIVE.has(t.status) || t.job?.running)
+    if (!active()) return
+    state.research.pollTimer = setInterval(async () => {
+      if (!active()) {
+        clearInterval(state.research.pollTimer)
+        state.research.pollTimer = null
+        return
+      }
+      await loadResearch()
+    }, 2500)
+  }
+  function renderResearchTasks() {
+    const box = clear($('rt-tasks'))
+    if (!state.research.tasks.length) { box.append(node('div', 'empty', '还没有研究任务')); return }
+    for (const task of state.research.tasks) box.append(researchTaskCard(task))
+  }
+  function researchTaskCard(task) {
+    const wrap = node('div', 'kh-item')
+    wrap.style.flexDirection = 'column'; wrap.style.alignItems = 'stretch'
+    const head = node('div'); head.style.display = 'flex'; head.style.gap = '8px'; head.style.alignItems = 'center'
+    const toggle = node('button', 'btn', '展开')
+    const title = node('span', 't', String(task.question ?? task.query ?? '(无问题)')); title.style.flex = '1'
+    const badge = node('span', 'badge', `${task.backend === 'unifuncs' ? 'U深研' : 'Agent'} · ${RESEARCH_STATUS_LABEL[task.status] || task.status}`)
+    head.append(toggle, title, badge)
+    const actions = node('div', 'settings-actions')
+    const open = node('button', 'btn', '打开笔记/报告'); open.disabled = !taskDocRel(task); open.addEventListener('click', () => showResearchReport(task))
+    const retry = node('button', 'btn', '重新研究'); retry.disabled = RESEARCH_ACTIVE.has(task.status); retry.addEventListener('click', () => retryResearch(task))
+    const cancel = node('button', 'btn', '取消'); cancel.disabled = !RESEARCH_ACTIVE.has(task.status); cancel.addEventListener('click', () => cancelResearch(task))
+    const del = node('button', 'btn', '删除'); del.addEventListener('click', () => deleteResearch(task))
+    actions.append(open, retry, cancel, del)
+    const body = node('div'); body.style.display = 'none'; body.style.marginTop = '6px'
+    const meta = [`预算 ${task.budget?.maxRounds || '-'} 轮 / ${task.budget?.maxSources || '-'} 来源`]
+    if (task.job?.running) meta.push(`后台：${task.job.phase || '运行中'}${task.job.steps ? ' · ' + task.job.steps + ' 步' : ''}`)
+    else if (task.job?.error) meta.push('后台错误：' + task.job.error)
+    if (task.progress?.message) meta.push(task.progress.message)
+    if (task.rounds?.length) meta.push(`${task.rounds.length} 轮已记录`)
+    if (task.sources?.length) meta.push(`${task.sources.length} 来源`)
+    if (task.noteRel) meta.push('笔记 ' + task.noteRel)
+    if (task.reportRel) meta.push('报告 ' + task.reportRel)
+    body.append(node('div', 'muted', meta.join(' · ')))
+    if (task.error) body.append(node('div', 'muted', '错误：' + task.error))
+    for (const round of (task.rounds || []).slice(-5)) {
+      body.append(node('div', 'muted', String(`第 ${round.index || '?'} 轮：${round.query || ''} — ${round.findings || ''}`).slice(0, 500)))
+    }
+    for (const source of (task.sources || []).slice(0, 10)) {
+      const link = node('a', '', source.title || source.url)
+      link.href = source.url; link.target = '_blank'; link.rel = 'noopener'; link.style.display = 'block'
+      body.append(link)
+    }
+    toggle.addEventListener('click', () => {
+      const show = body.style.display === 'none'
+      body.style.display = show ? 'block' : 'none'
+      toggle.textContent = show ? '收起' : '展开'
+    })
+    wrap.append(head, actions, body)
+    return wrap
+  }
+  async function startResearch() {
+    const question = $('rt-question').value.trim()
+    if (!question) { $('rt-status').textContent = '先输入研究问题'; return }
+    const backend = $('rt-backend').value
+    const budget = { maxRounds: Number($('rt-rounds').value), maxSources: Number($('rt-sources').value) }
+    const provider = backend === 'agent' ? ($('rt-provider')?.value || 'auto') : undefined
+    const params = backend === 'unifuncs' ? {
+      model: $('rt-model').value,
+      maxDepth: Number($('rt-depth').value),
+      budget: Number($('rt-budget').value),
+      outputLength: Number($('rt-length').value),
+      planApproval: $('rt-plan').checked,
+    } : undefined
+    const same = state.research.tasks.find((t) => t.question === question && (t.status === 'archived' || t.status === 'completed'))
+    if (same && !window.confirm('相同问题已研究过（' + (same.noteRel || same.reportRel) + '）。\n继续会覆盖旧笔记/报告，确定覆盖写入？')) return
+    if (backend === 'unifuncs' && !window.confirm(`U深研 预算 ${params.budget} tokens（硬上限 1000 万），报告落 sources/；确认创建？`)) return
+    $('rt-status').textContent = '已加入队列…'
+    try {
+      const r = await dshApi('researchStart', { question, backend, budget, params, provider })
+      if (!r.ok) throw new Error(r.error || '创建失败')
+      $('rt-status').textContent = `已加入研究队列（${r.result.task.id}），会自动按顺序执行；任务卡实时更新。`
+      $('rt-question').value = ''
+      await loadResearch()
+    } catch (e) { $('rt-status').textContent = '创建失败：' + e.message }
+  }
+  async function runResearch(task) {
+    try {
+      $('rt-status').textContent = `启动 ${task.id}…`
+      const r = await dshApi('researchRun', { taskId: task.id })
+      if (!r.ok) throw new Error(r.error || '启动失败')
+      $('rt-status').textContent = `已在后台继续研究 ${task.id}。`
+      await loadResearch()
+    } catch (e) { $('rt-status').textContent = '启动失败：' + e.message }
+  }
+  async function retryResearch(task) {
+    if (!window.confirm(`按原问题新建一个研究任务？\n${task.question || ''}\n\n同名笔记会被覆盖。`)) return
+    try {
+      const r = await dshApi('researchStart', { question: task.question, backend: task.backend || 'agent', budget: task.budget || {}, questionId: task.questionId, gapIds: task.gapIds, force: true })
+      if (!r.ok) throw new Error(r.error || '创建失败')
+      toast('已新建任务。', 'ok')
+      await loadResearch()
+    } catch (e) { toast('重新研究失败：' + e.message, 'err') }
+  }
+  async function pollResearch(task) {
+    const remoteId = task.remoteTaskId ?? task.id
+    try {
+      const r = await dshApi('deepResearchPoll', { taskId: remoteId })
+      if (!r.ok) throw new Error(r.error || '轮询失败')
+      toast(`U深研：${r.result.status}`, 'ok')
+      await loadResearch()
+    } catch (e) { toast('轮询失败：' + e.message, 'err') }
+  }
+  async function showResearchReport(task) {
+    const rel = taskDocRel(task)
+    if (!rel) return
+    try {
+      const r = await dshApi('researchReport', { path: rel })
+      if (!r.ok) throw new Error(r.error || '读取失败')
+      $('research-report-path').textContent = rel
+      $('research-report').textContent = r.result.text
+      $('research-report-wrap').style.display = 'block'
+      $('research-report-wrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    } catch (e) { toast('读取失败：' + e.message, 'err') }
+  }
+  function closeResearchReport() {
+    $('research-report-wrap').style.display = 'none'
+    $('research-report').textContent = ''
+    $('research-report-path').textContent = ''
+  }
+  async function proposeResearch(task) {
+    if (!window.confirm('从这份研究产出抽取断言并放入审阅队列？\n不会自动写入；需你在「人工审阅」页接受。')) return
+    try {
+      const r = await dshApi('deepResearchPropose', { taskId: task.id })
+      if (!r.ok) throw new Error(r.error || '生成失败')
+      toast(`已解析 ${r.result.parsed} 条，入队 ${r.result.queued} 条，跳过 ${r.result.skipped} 条。`, 'ok')
+    } catch (e) { toast('生成提案失败：' + e.message, 'err') }
+  }
+  async function cancelResearch(task) {
+    if (!window.confirm('取消这个研究任务？')) return
+    try {
+      const r = await dshApi('researchCancel', { taskId: task.id })
+      if (!r.ok) throw new Error(r.error || '取消失败')
+      toast('已取消。', 'ok')
+      await loadResearch()
+    } catch (e) { toast('取消失败：' + e.message, 'err') }
+  }
+  async function deleteResearch(task) {
+    if (!window.confirm('从列表删除这个任务？\n只删任务记录，已归档的笔记/报告会保留。')) return
+    try {
+      if (RESEARCH_ACTIVE.has(task.status)) {
+        const cancelled = await dshApi('researchCancel', { taskId: task.id })
+        if (!cancelled.ok) throw new Error(cancelled.error || '先取消失败')
+      }
+      const r = await dshApi('researchDelete', { taskId: task.id })
+      if (!r.ok) throw new Error(r.error || '删除失败')
+      toast('已删除任务记录。', 'ok')
+      await loadResearch()
+    } catch (e) { toast('删除失败：' + e.message, 'err') }
+  }
+  async function loadCredentials() {
+    try {
+      const r = await dshApi('searchProviders', {})
+      if (!r.ok) return
+      state.research.credentials = r.result.credentials || []
+      renderCredentials()
+    } catch (e) { /* 凭据状态读取失败不影响设置页 */ }
+  }
+  function renderCredentials() {
+    const box = clear($('cred-list'))
+    if (!state.research.credentials.length) { box.append(node('div', 'empty', '没有可配置的凭据')); return }
+    for (const cred of state.research.credentials) {
+      const row = node('div', 'candidate'); row.style.cursor = 'default'; row.style.gap = '8px'
+      row.append(node('span', 'path', `${cred.label}（${cred.ref}）`), node('span', 'badge ' + (cred.configured ? 'origin-note' : 'excluded'), cred.configured ? '已配置' : '未配置'))
+      const input = node('input', 'input')
+      input.type = 'password'
+      input.placeholder = cred.configured ? '已配置；输入新值覆盖' : '粘贴 key / 实例 URL'
+      input.style.flex = '1'
+      const save = node('button', 'btn', '保存')
+      save.addEventListener('click', async function () {
+        if (!input.value.trim()) { toast('输入为空；要清除请点「清除」。', 'info'); return }
+        const r = await dshApi('setCredential', { ref: cred.ref, value: input.value.trim() })
+        if (!r.ok) toast('保存失败：' + r.error, 'err')
+        else { toast('已保存。', 'ok'); input.value = ''; await loadCredentials() }
+      })
+      const wipe = node('button', 'btn', '清除')
+      wipe.addEventListener('click', async function () {
+        const r = await dshApi('setCredential', { ref: cred.ref, value: '' })
+        if (!r.ok) toast('清除失败：' + r.error, 'err')
+        else { toast('已清除。', 'ok'); await loadCredentials() }
+      })
+      row.append(input, save, wipe)
+      box.append(row)
+    }
+  }
+  $('research-refresh').addEventListener('click', loadResearch)
+  $('rt-start').addEventListener('click', startResearch)
+  $('rt-question').addEventListener('keydown', function (e) { if (e.key === 'Enter') startResearch() })
+  function syncResearchBackendOptions() {
+    const unifuncs = $('rt-backend').value === 'unifuncs'
+    // 两组高级设置整体互斥，不能只隐藏其中一个下拉框。
+    $('rt-unifuncs-options').hidden = !unifuncs
+    $('rt-agent-options').hidden = unifuncs
+    $('research-backend-sub').textContent = unifuncs
+      ? 'U深研：托管重型研究报告，需要 UniFuncs Key；报告落 sources/（untrusted）。'
+      : '深度研究：插件内 Agent 自动多轮检索/阅读并归档；可在「高级」里选择检索工具。'
+  }
+  $('rt-backend').addEventListener('change', syncResearchBackendOptions)
+  syncResearchBackendOptions()
+  $('research-clear').addEventListener('click', clearResearchQueue)
+  $('research-restart').addEventListener('click', restartResearchQueue)
+  $('research-report-close').addEventListener('click', closeResearchReport)
+
+  // ── P4：知识空缺（问题 → 缺口 → 研究 → 人工审阅 → 覆盖重算）──
+  state.unknown = { map: null, expansion: null, expanding: false, loading: false, adding: false, refreshing: false, scanning: false, researching: false, filter: 'all', pollTimer: null }
+  const UNKNOWN_STAGE_LABEL = { open: '待研究', researching: '研究中', awaiting_review: '待审阅', archived: '已归档', failed: '失败', resolved: '已解决' }
+  const UNKNOWN_SOURCE_LABEL = { 'ask-gap': '缺口深查', lint: '体检登记', user: '手动登记', semantic: '语义扫描', structural: '结构扫描', 'semantic-gap': '语义缺口', 'structural-gap': '结构缺口', 'boundary-rule': '边界扩展（规则）', 'boundary-model': '边界扩展（模型）', benchmark: '基准测试' }
+  const EXPANSION_STOP_LABEL = { ok: '完成', no_new_inputs: '没有新的知识边界', no_candidates: '没有可生成的候选', all_duplicates: '候选均已存在', max_depth: '达到推导深度上限', model_empty: '模型没有给出有效问题', failed: '失败' }
+  function unknownError(message) { const box = $('unknown-error'); clear(box); if (message) box.append(notice(message, 'error')) }
+  function unknownResultMap(body) {
+    const result = body?.result ?? body
+    if (result?.map) return result.map
+    if (result && typeof result === 'object' && (Array.isArray(result.questions) || result.stats)) return result
+    return null
+  }
+  function applyUnknownMap(map) {
+    const source = map && typeof map === 'object' ? map : {}
+    state.unknown.map = {
+      ...source,
+      stats: { ...(source.stats || {}) },
+      questions: Array.isArray(source.questions) ? source.questions : [],
+      gaps: {
+        structural: Array.isArray(source.gaps?.structural) ? source.gaps.structural : [],
+        semantic: Array.isArray(source.gaps?.semantic) ? source.gaps.semantic : [],
+      },
+    }
+  }
+  function unknownResearchOptions() {
+    return {
+      backend: 'agent',
+      budget: { maxRounds: Number($('rt-rounds')?.value || 8), maxSources: Number($('rt-sources')?.value || 20) },
+      provider: $('rt-provider')?.value || 'auto',
+    }
+  }
+  function unknownHasActive() {
+    const map = state.unknown.map
+    if (!map) return false
+    if (Number(map.stats?.researching || 0) > 0) return true
+    return map.questions.some((q) => q.stage === 'researching'
+      || (q.latestTask && (RESEARCH_ACTIVE.has(q.latestTask.status) || q.latestTask.job?.running))
+      || (Array.isArray(q.tasks) && q.tasks.some((task) => RESEARCH_ACTIVE.has(task.status) || task.job?.running)))
+  }
+  function stopUnknownPoll() {
+    if (!state.unknown?.pollTimer) return
+    clearInterval(state.unknown.pollTimer)
+    state.unknown.pollTimer = null
+  }
+  function scheduleUnknownPoll() {
+    if (state.view !== 'unknown' || !unknownHasActive()) { stopUnknownPoll(); return }
+    if (state.unknown.pollTimer) return
+    state.unknown.pollTimer = setInterval(async () => {
+      if (state.view !== 'unknown' || !unknownHasActive()) { stopUnknownPoll(); return }
+      await loadUnknown()
+    }, 3000)
+  }
+  async function loadUnknown() {
+    if (state.view !== 'unknown' || state.unknown.loading) return
+    state.unknown.loading = true
+    try {
+      const body = await dshApi('unknownMap', {})
+      if (!body.ok) throw new Error(body.error || '读取知识空缺失败')
+      const map = unknownResultMap(body)
+      if (!map) throw new Error('知识空缺接口没有返回地图')
+      applyUnknownMap(map)
+      unknownError('')
+    } catch (e) { unknownError(e.message) }
+    finally {
+      state.unknown.loading = false
+      if (state.unknown.map) renderUnknown()
+      scheduleUnknownPoll()
+    }
+  }
+  async function addUnknownQuestion() {
+    if (state.unknown.adding) return
+    const input = $('unknown-question')
+    const question = input.value.trim()
+    if (!question) { $('unknown-status').textContent = '先输入要登记的问题'; return }
+    state.unknown.adding = true
+    $('unknown-status').textContent = '正在登记并评估证据覆盖…'
+    renderUnknown()
+    try {
+      const body = await dshApi('unknownAdd', { question })
+      if (!body.ok) throw new Error(body.error || '登记失败')
+      const map = unknownResultMap(body)
+      if (map) applyUnknownMap(map)
+      input.value = ''
+      const saved = body.result?.question
+      $('unknown-status').textContent = `已登记问题${saved?.id ? '（' + saved.id + '）' : ''}。`
+      toast('未知问题已登记。', 'ok')
+      if (!map) await loadUnknown()
+    } catch (e) { $('unknown-status').textContent = '登记失败：' + e.message }
+    finally { state.unknown.adding = false; renderUnknown(); scheduleUnknownPoll() }
+  }
+  async function refreshUnknownQuestions() {
+    if (state.unknown.refreshing) return
+    state.unknown.refreshing = true
+    $('unknown-status').textContent = '正在按当前断言重新评估…'
+    renderUnknown()
+    try {
+      const body = await dshApi('unknownRefresh', {})
+      if (!body.ok) throw new Error(body.error || '重新评估失败')
+      const map = unknownResultMap(body)
+      if (map) applyUnknownMap(map)
+      const result = body.result || {}
+      $('unknown-status').textContent = `已重新评估 ${result.refreshed ?? 0} 个问题：待解决 ${result.open ?? 0}，已解决 ${result.resolved ?? 0}。`
+      toast('证据覆盖已重新评估。', 'ok')
+      if (!map) await loadUnknown()
+    } catch (e) { $('unknown-status').textContent = '重新评估失败：' + e.message }
+    finally { state.unknown.refreshing = false; renderUnknown(); scheduleUnknownPoll() }
+  }
+  function expansionOverview() {
+    return state.unknown.expansion || {}
+  }
+  function syncExpansionInputs() {
+    const config = expansionOverview().config
+    if (!config) return
+    $('unknown-expand-max').value = String(config.maxQuestions ?? 5)
+    $('unknown-expand-depth').value = String(config.maxDepth ?? 3)
+  }
+  function readExpansionLimits() {
+    const maxQuestions = Math.max(1, Math.min(20, Math.round(Number($('unknown-expand-max').value) || 5)))
+    const maxDepth = Math.max(1, Math.min(5, Math.round(Number($('unknown-expand-depth').value) || 3)))
+    $('unknown-expand-max').value = String(maxQuestions)
+    $('unknown-expand-depth').value = String(maxDepth)
+    return { maxQuestions, maxDepth }
+  }
+  function expansionTime(value) {
+    if (!value) return '尚未扩展'
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
+  }
+  function renderUnknownExpansion() {
+    const overview = expansionOverview()
+    const history = Array.isArray(overview.history) ? overview.history : []
+    const last = overview.last || null
+    $('unknown-expansion-count').textContent = `${overview.totalHistory ?? history.length} 次`
+    $('unknown-expansion-last').textContent = last ? `上次：${expansionTime(last.at)}` : '尚未扩展'
+    const config = overview.config || {}
+    const baseline = overview.state?.baselineEstablished
+      ? `已记录基线：${overview.state.knownClaims} 条断言 / ${overview.state.knownStructuralGaps} 个结构缺口`
+      : '尚未建立边界基线；首次扩展会从当前知识边界生成候选'
+    $('unknown-expansion-summary').textContent = `默认上限 ${overview.defaults?.maxQuestions ?? 5} 个问题 / ${overview.defaults?.maxDepth ?? 3} 层；当前 ${config.maxQuestions ?? 5} 个 / ${config.maxDepth ?? 3} 层。${baseline}`
+    const box = clear($('unknown-expansion-history'))
+    if (!history.length) {
+      box.append(node('div', 'empty', '还没有扩展记录'))
+    } else {
+      for (const event of history) {
+        const item = node('div', 'kh-item')
+        const head = node('div')
+        head.append(node('span', 't', `${expansionTime(event.at)} · ${event.mode === 'model' ? '模型深扫' : '规则候选'} · ${event.status === 'failed' ? '失败' : (EXPANSION_STOP_LABEL[event.stopReason] || event.stopReason || event.status)}`))
+        item.append(head)
+        const meta = [`新登记 ${event.registered ?? 0}`, `去重 ${event.duplicates ?? 0}`, `生成 ${event.generated ?? 0}`]
+        if (event.skippedDepth) meta.push(`深度跳过 ${event.skippedDepth}`)
+        if (event.inputs) meta.push(`新断言 ${event.inputs.newClaims ?? 0} / 未覆盖问题 ${event.inputs.uncoveredQuestions ?? 0} / 结构缺口 ${event.inputs.structuralGaps ?? 0}`)
+        if (event.durationMs) meta.push(`${(event.durationMs / 1000).toFixed(1)}s`)
+        item.append(node('div', 'w', meta.join(' · ')))
+        if (event.error) item.append(node('div', 'w', '错误：' + event.error))
+        if (Array.isArray(event.newQuestionIds) && event.newQuestionIds.length) item.append(node('div', 'w', '新问题：' + event.newQuestionIds.join('、')))
+        box.append(item)
+      }
+    }
+    $('unknown-expand').disabled = state.unknown.expanding
+  }
+  async function loadUnknownExpansion() {
+    try {
+      const body = await dshApi('unknownExpansion', { limit: 20 })
+      if (!body.ok) throw new Error(body.error || '读取扩展状态失败')
+      state.unknown.expansion = body.result?.overview ?? null
+      syncExpansionInputs()
+      renderUnknownExpansion()
+    } catch (e) {
+      $('unknown-expand-status').textContent = '扩展状态读取失败：' + e.message
+    }
+  }
+  async function saveExpansionLimits() {
+    const limits = readExpansionLimits()
+    try {
+      const body = await dshApi('unknownExpansionConfig', limits)
+      if (!body.ok) throw new Error(body.error || '保存失败')
+      state.unknown.expansion = body.result?.overview ?? state.unknown.expansion
+      $('unknown-expand-status').textContent = `扩展上限已保存：${limits.maxQuestions} 个问题 / ${limits.maxDepth} 层。`
+      renderUnknownExpansion()
+    } catch (e) {
+      $('unknown-expand-status').textContent = '保存扩展上限失败：' + e.message
+    }
+  }
+  async function expandUnknownBoundary() {
+    if (state.unknown.expanding) return
+    const mode = $('unknown-expand-mode').value === 'model' ? 'model' : 'rule'
+    const limits = readExpansionLimits()
+    if (mode === 'model' && !window.confirm(`模型深扫会调用一次模型并产生费用，最多生成 ${limits.maxQuestions} 个候选问题；不会自动研究或写断言。确认继续？`)) return
+    state.unknown.expanding = true
+    $('unknown-expand-status').textContent = mode === 'model'
+      ? '正在刷新知识边界并调用模型深扫…'
+      : '正在刷新知识边界并生成规则候选…'
+    renderUnknownExpansion()
+    try {
+      const body = await dshApi('unknownExpand', { mode, ...limits })
+      if (!body.ok) throw new Error(body.error || '边界扩展失败')
+      const result = body.result || {}
+      if (result.map) applyUnknownMap(result.map)
+      state.unknown.expansion = result.overview || state.unknown.expansion
+      syncExpansionInputs()
+      const event = result.expansion || {}
+      const reason = EXPANSION_STOP_LABEL[event.stopReason] || event.stopReason || '完成'
+      $('unknown-expand-status').textContent = `扩展完成：新登记 ${event.registered ?? 0} 个问题，去重 ${event.duplicates ?? 0} 个；${reason}。`
+      toast(`知识边界已扩展：新增 ${event.registered ?? 0} 个问题。`, event.registered ? 'ok' : 'info')
+      if (event.refresh?.warnings?.length) toast('刷新告警：' + event.refresh.warnings.join('；'), 'err')
+      renderUnknown()
+      renderUnknownExpansion()
+    } catch (e) {
+      $('unknown-expand-status').textContent = '扩展失败：' + e.message
+      toast('扩展失败：' + e.message, 'err')
+      await loadUnknownExpansion()
+    } finally {
+      state.unknown.expanding = false
+      renderUnknownExpansion()
+    }
+  }
+  async function scanUnknownGaps() {
+    if (state.unknown.scanning) return
+    if (!window.confirm('语义扫描会调用模型并产生费用，只生成研究线索，不会直接写入断言。确认继续？')) return
+    state.unknown.scanning = true
+    $('unknown-status').textContent = '正在进行语义缺口扫描…'
+    renderUnknown()
+    try {
+      const body = await dshApi('unknownScan', {})
+      if (!body.ok) throw new Error(body.error || '语义扫描失败')
+      const map = unknownResultMap(body)
+      if (map) applyUnknownMap(map)
+      const count = state.unknown.map?.stats?.semanticGaps ?? state.unknown.map?.gaps?.semantic?.length ?? 0
+      $('unknown-status').textContent = `语义扫描完成，当前有 ${count} 个语义缺口。`
+      toast('语义扫描完成，结果已加入知识空缺。', 'ok')
+      if (!map) await loadUnknown()
+    } catch (e) { $('unknown-status').textContent = '语义扫描失败：' + e.message }
+    finally { state.unknown.scanning = false; renderUnknown(); scheduleUnknownPoll() }
+  }
+  async function researchUnknown(link) {
+    if (state.unknown.researching) return
+    state.unknown.researching = true
+    $('unknown-status').textContent = '正在检查关联任务…'
+    renderUnknown()
+    let force = false
+    try {
+      for (;;) {
+        const payload = { ...unknownResearchOptions(), ...link, force }
+        const body = await dshApi('unknownResearch', payload)
+        if (!body.ok) throw new Error(body.error || '创建研究失败')
+        const result = body.result || {}
+        if (result.requiresConfirm) {
+          if (force) throw new Error('确认后仍无法重新研究，请刷新地图再试')
+          if (!window.confirm('这个缺口已有研究产出。重新研究可能覆盖同名笔记/报告，确定继续？')) { $('unknown-status').textContent = '已取消重新研究。'; return }
+          force = true
+          $('unknown-status').textContent = '正在按原关联重新研究…'
+          continue
+        }
+        if (result.resolved && !result.task) {
+          if (!force && window.confirm('这个问题已全部覆盖并标记为已解决。仍要重新研究吗？')) { force = true; continue }
+          toast('问题已解决，无需再次研究。', 'info')
+          $('unknown-status').textContent = '问题已解决。'
+          break
+        }
+        const taskId = result.task?.id || ''
+        if (result.deduped === 'active') {
+          toast(`已有活跃研究任务，已复用 ${taskId}。`, 'info')
+          $('unknown-status').textContent = `已复用活跃任务 ${taskId}，没有重复入队。`
+        } else if (result.restarted) {
+          toast(`已重新启动关联任务 ${taskId}。`, 'ok')
+          $('unknown-status').textContent = `已重新启动 ${taskId}。`
+        } else {
+          toast(`已加入研究队列${taskId ? '：' + taskId : ''}。`, 'ok')
+          $('unknown-status').textContent = `已加入研究队列${taskId ? '（' + taskId + '）' : ''}。`
+        }
+        break
+      }
+      await loadUnknown()
+    } catch (e) { $('unknown-status').textContent = '研究操作失败：' + e.message; toast('研究操作失败：' + e.message, 'err') }
+    finally { state.unknown.researching = false; renderUnknown(); scheduleUnknownPoll() }
+  }
+  function unknownTime(value) {
+    if (!value) return '尚未进行语义扫描'
+    const date = new Date(value)
+    return '最近扫描：' + (Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString())
+  }
+  function unknownSafety(safety) {
+    if (!safety) return '研究产出只作为不可信笔记与证据；断言提案必须在「人工审阅」页人工接受。'
+    if (typeof safety === 'string') return safety
+    if (Array.isArray(safety)) return safety.map((item) => typeof item === 'string' ? item : JSON.stringify(item)).join('；')
+    if (typeof safety === 'object') return Object.entries(safety).map(([key, value]) => `${key}：${typeof value === 'string' ? value : JSON.stringify(value)}`).join('\n')
+    return String(safety)
+  }
+  function unknownGapSources(question) {
+    const labels = []
+    if (question.source) labels.push('登记：' + (UNKNOWN_SOURCE_LABEL[question.source] || question.source))
+    const add = (gap, kind) => {
+      const label = typeof gap === 'string' ? gap : gap?.title || gap?.id || gap?.kind
+      if (!label) return
+      const prefix = kind === 'structural' ? '结构' : kind === 'semantic' ? '语义' : ''
+      labels.push((prefix ? prefix + '：' : '') + label)
+    }
+    if (Array.isArray(question.gaps)) question.gaps.forEach((gap) => add(gap, ''))
+    else if (question.gaps && typeof question.gaps === 'object') {
+      for (const [kind, value] of Object.entries(question.gaps)) {
+        if (Array.isArray(value)) value.forEach((gap) => add(gap, kind))
+        else if (value && typeof value === 'object') add(value, kind)
+        else if (typeof value === 'string') add(value, kind)
+      }
+    }
+    return labels.length ? labels.join(' · ') : '来源：未知问题台账'
+  }
+  function unknownCoverageSummary(question) {
+    const coverage = Array.isArray(question.coverage) ? question.coverage : []
+    const computed = { covered: 0, partial: 0, missing: 0, total: coverage.length }
+    for (const item of coverage) if (computed[item.status] !== undefined) computed[item.status]++
+    return { ...computed, ...(question.coverageSummary || {}) }
+  }
+  function renderUnknownStats(map) {
+    const stats = map.stats || {}
+    const questions = map.questions || []
+    const countStage = (stage) => questions.filter((q) => (q.stage || q.status) === stage).length
+    const cards = [
+      ['未知问题', stats.questions ?? questions.length, '已登记的父问题'],
+      ['未解决', stats.open ?? countStage('open'), '尚未全部覆盖的问题'],
+      ['研究中', stats.researching ?? countStage('researching'), '活跃时每 3 秒刷新'],
+      ['等待审阅', stats.awaitingReview ?? countStage('awaiting_review'), '研究产出尚未成为断言'],
+      ['已解决', stats.resolved ?? countStage('resolved'), '全部原子要求已覆盖'],
+      ['已归档', stats.archived ?? countStage('archived'), '仅表示研究产出已保存'],
+      ['失败', stats.failed ?? countStage('failed'), '可从原关联重新研究'],
+      ['待审提案', stats.pendingProposals ?? 0, '人工接受后才入库'],
+    ]
+    const box = clear($('unknown-stats'))
+    for (const [label, value, hint] of cards) box.append(stat(label, value, hint))
+  }
+  function unknownQuestionCard(question) {
+    const stage = question.stage || question.status || 'open'
+    const summary = unknownCoverageSummary(question)
+    const coverage = Array.isArray(question.coverage) ? question.coverage : []
+    const tasks = Array.isArray(question.tasks) ? question.tasks : []
+    const proposals = question.proposals || {}
+    const latest = question.latestTask || tasks[0] || null
+    const card = node('article', 'unknown-card ' + (stage === 'resolved' ? 'resolved' : stage === 'failed' ? 'failed' : ''))
+    const head = node('div', 'unknown-card-head')
+    head.append(node('span', 't', question.text || '(无问题)'), node('span', 'badge', UNKNOWN_STAGE_LABEL[stage] || stage))
+    card.append(head)
+    const meta = [
+      `覆盖 ${summary.covered ?? 0}/${summary.total ?? coverage.length}`,
+      `弱覆盖 ${summary.partial ?? 0}`,
+      `未覆盖 ${summary.missing ?? 0}`,
+      `研究任务 ${tasks.length}${latest?.id ? ' · 最近 ' + latest.id : ''}`,
+      `提案 待 ${proposals.pending ?? 0} / 接受 ${proposals.accepted ?? 0} / 驳回 ${proposals.rejected ?? 0} / 延后 ${proposals.deferred ?? 0} / 共 ${proposals.total ?? 0}`,
+      unknownGapSources(question),
+    ]
+    if (latest?.status) meta.push('研究状态：' + (RESEARCH_STATUS_LABEL[latest.status] || latest.status))
+    if (question.derivedFrom && typeof question.derivedFrom === 'object') {
+      const derived = question.derivedFrom
+      const bits = []
+      if (derived.mode) bits.push('方式 ' + (derived.mode === 'model' ? '模型深扫' : derived.mode === 'rule' ? '规则候选' : derived.mode))
+      if (Number.isFinite(Number(derived.depth))) bits.push('深度 ' + derived.depth)
+      if (Array.isArray(derived.parentQuestionIds) && derived.parentQuestionIds.length) bits.push('父问题 ' + derived.parentQuestionIds.join('、'))
+      if (Array.isArray(derived.claimIds) && derived.claimIds.length) bits.push('照亮断言 ' + derived.claimIds.slice(0, 3).join('、') + (derived.claimIds.length > 3 ? '…' : ''))
+      if (Array.isArray(derived.expansionIds) && derived.expansionIds.length) bits.push('扩展批次 ' + derived.expansionIds.slice(-1)[0])
+      if (bits.length) meta.push('推导：' + bits.join(' · '))
+    }
+    card.append(node('div', 'unknown-meta', meta.join(' · ')))
+    if (coverage.length) {
+      const list = node('div', 'unknown-coverage')
+      const mark = { covered: '✓', partial: '◐', missing: '✗' }
+      const label = { covered: '已覆盖', partial: '弱覆盖', missing: '未覆盖' }
+      for (const item of coverage) list.append(node('div', item.status || '', `${mark[item.status] || '·'} ${item.text || item.reqId || '(未命名要求)'} · ${label[item.status] || item.status || '未知'}`))
+      card.append(list)
+    }
+    const actions = node('div', 'settings-actions')
+    const researchLabel = stage === 'open' ? '发起研究' : stage === 'researching' ? '复用活跃任务' : '重新研究'
+    const research = node('button', 'btn' + (stage === 'open' ? ' primary' : ''), researchLabel)
+    research.disabled = state.unknown.researching
+    research.addEventListener('click', () => researchUnknown({ questionId: question.id }))
+    actions.append(research)
+    if (latest || tasks.length) {
+      const view = node('button', 'btn', '查看研究任务')
+      view.addEventListener('click', () => show('research'))
+      actions.append(view)
+    }
+    if (stage === 'awaiting_review' || Number(proposals.total || 0) > 0) {
+      const review = node('button', 'btn', '去人工审阅')
+      review.addEventListener('click', () => show('manage'))
+      actions.append(review)
+    }
+    card.append(actions)
+    return card
+  }
+  function renderUnknownQuestions(map) {
+    const all = map.questions || []
+    const filter = state.unknown.filter
+    const questions = all.filter((q) => filter === 'all' || (q.stage || q.status || 'open') === filter)
+    $('unknown-question-count').textContent = filter === 'all' ? all.length : `${questions.length}/${all.length}`
+    const box = clear($('unknown-questions'))
+    if (!questions.length) { box.append(node('div', 'empty', all.length ? '当前筛选阶段没有问题' : '还没有未知问题：先在上方登记，或点击「扩展知识边界」生成后续问题。')); return }
+    for (const question of questions) box.append(unknownQuestionCard(question))
+  }
+  function unknownStructuralCard(gap) {
+    const card = node('article', 'unknown-card')
+    const head = node('div', 'unknown-card-head')
+    head.append(node('span', 't', gap.title || gap.id || '(未命名结构缺口)'), node('span', 'badge', gap.severity === 'bad' ? '严重' : gap.severity === 'warn' ? '提醒' : '信息'))
+    card.append(head, node('div', 'unknown-meta', `${gap.kind || '结构缺口'} · 引用 ${Array.isArray(gap.refs) ? gap.refs.length : 0} 项${gap.questionId ? ' · ' + gap.questionId : ''}`))
+    if (gap.why) card.append(node('p', 'muted', gap.why))
+    if (gap.suggestedQuestion) card.append(node('p', 'muted', '建议研究：' + gap.suggestedQuestion))
+    const actions = node('div', 'settings-actions')
+    if (gap.researchEligible) {
+      const research = node('button', 'btn primary', '研究此缺口')
+      research.disabled = state.unknown.researching || !gap.id
+      research.addEventListener('click', () => researchUnknown({ ...(gap.questionId ? { questionId: gap.questionId } : {}), gapId: gap.id }))
+      actions.append(research)
+    } else {
+      actions.append(node('span', 'muted', '此项需要结构维护，不是外部研究任务；请先到「同步健康」处理。'))
+      const health = node('button', 'btn', '前往同步健康')
+      health.addEventListener('click', () => show('health'))
+      actions.append(health)
+    }
+    card.append(actions)
+    return card
+  }
+  function unknownSemanticCard(gap) {
+    const card = node('article', 'unknown-card')
+    const head = node('div', 'unknown-card-head')
+    head.append(node('span', 't', gap.title || gap.suggestedQuestion || '(未命名语义缺口)'), node('span', 'badge', '语义线索'))
+    card.append(head)
+    if (gap.why) card.append(node('p', 'muted', gap.why))
+    if (gap.suggestedQuestion) card.append(node('p', 'muted', '建议问题：' + gap.suggestedQuestion))
+    const actions = node('div', 'settings-actions')
+    const research = node('button', 'btn primary', '研究此问题')
+    research.disabled = state.unknown.researching || (!gap.id && !gap.questionId)
+    research.addEventListener('click', () => researchUnknown({ ...(gap.questionId ? { questionId: gap.questionId } : {}), ...(gap.id ? { gapId: gap.id } : {}) }))
+    actions.append(research)
+    card.append(actions)
+    return card
+  }
+  function renderUnknownGaps(map) {
+    const structural = map.gaps?.structural || []
+    const semantic = map.gaps?.semantic || []
+    $('unknown-structural-count').textContent = structural.length
+    $('unknown-semantic-count').textContent = semantic.length
+    $('unknown-scan-time').textContent = unknownTime(map.semanticScan?.scannedAt)
+    const structuralBox = clear($('unknown-structural'))
+    if (!structural.length) structuralBox.append(node('div', 'empty', '没有发现结构缺口'))
+    else {
+      for (const gap of structural.slice(0, 80)) structuralBox.append(unknownStructuralCard(gap))
+      if (structural.length > 80) structuralBox.append(node('div', 'muted', `共 ${structural.length} 个结构缺口，仅显示前 80 个；其余 ${structural.length - 80} 个请先在「同步健康」按类别维护后再刷新。`))
+    }
+    const semanticBox = clear($('unknown-semantic'))
+    if (!semantic.length) semanticBox.append(node('div', 'empty', map.semanticScan?.scannedAt ? '最近扫描没有发现语义缺口' : '尚未扫描；点击右上角「语义扫描」后发现研究线索'))
+    else for (const gap of semantic) semanticBox.append(unknownSemanticCard(gap))
+  }
+  function renderUnknown() {
+    if (!state.unknown?.map) return
+    const map = state.unknown.map
+    renderUnknownStats(map)
+    renderUnknownQuestions(map)
+    renderUnknownGaps(map)
+    $('unknown-safety').textContent = unknownSafety(map.safety)
+    $('unknown-refresh').disabled = state.unknown.loading
+    $('unknown-reevaluate').disabled = state.unknown.refreshing
+    $('unknown-scan').disabled = state.unknown.scanning
+    $('unknown-add').disabled = state.unknown.adding
+    $('unknown-expand').disabled = state.unknown.expanding
+    $('unknown-stage').value = state.unknown.filter
+    renderUnknownExpansion()
+  }
+  $('unknown-refresh').addEventListener('click', loadUnknown)
+  $('unknown-reevaluate').addEventListener('click', refreshUnknownQuestions)
+  $('unknown-scan').addEventListener('click', scanUnknownGaps)
+  $('unknown-expand').addEventListener('click', expandUnknownBoundary)
+  $('unknown-expand-max').addEventListener('change', saveExpansionLimits)
+  $('unknown-expand-depth').addEventListener('change', saveExpansionLimits)
+  $('unknown-add').addEventListener('click', addUnknownQuestion)
+  $('unknown-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') addUnknownQuestion() })
+  $('unknown-stage').addEventListener('change', (event) => { state.unknown.filter = event.target.value; if (state.unknown.map) renderUnknownQuestions(state.unknown.map) })
+
+  // ── P3②③：知识演化（熵指标/周趋势）与旧库迁移 ──
+  async function loadEvolution() {
+    $('evolution-status').textContent = '正在计算熵指标…'
+    try {
+      const body = await dshApi('knowledgeEvolution', {})
+      if (!body.ok) throw new Error(body.error || '读取失败')
+      const { current, weeks, note } = body.result
+      $('evolution-status').textContent = note || ''
+      const box = clear($('entropy-list'))
+      const pct = (v) => (v * 100).toFixed(1) + '%'
+      const items = [
+        ['stale 比例', pct(current.staleRatio), `${current.counts.staleClaims}/${current.counts.activeClaims} 条 active 到期待复验`],
+        ['重复实体率', pct(current.duplicateEntityRate), `${current.counts.duplicateEntities}/${current.counts.entities} 个实体疑似同物多名`],
+        ['孤儿页率', pct(current.orphanPageRate), `${current.counts.orphanPages}/${current.counts.pages} 页无入链`],
+        ['近 7 天变更', current.weeklyChanges, `claimOps ${current.counts.claimOps} · noteOps ${current.counts.noteOps}`],
+      ]
+      for (const [label, value, hint] of items) {
+        const item = node('div', 'health-item')
+        const body2 = node('div')
+        body2.append(node('strong', '', `${label}：${value}`), node('small', '', hint))
+        item.append(node('span', 'dot neutral'), body2)
+        box.append(item)
+      }
+      const trend = clear($('trend-list'))
+      for (const w of weeks || []) {
+        const row = node('div', 'kh-item')
+        row.append(node('span', 't', `${String(w.from).slice(0, 10)} ~ ${String(w.to).slice(0, 10)}`), node('span', 'w', `${w.changesets} 次变更 · claimOps ${w.claimOps} · noteOps ${w.noteOps}`))
+        trend.append(row)
+      }
+    } catch (e) { $('evolution-status').textContent = '读取失败：' + e.message }
+  }
+  $('evolution-refresh').addEventListener('click', loadEvolution)
+
+  function renderMigration(result, label) {
+    const box = clear($('migration-list'))
+    const steps = result.steps || result.completed || []
+    if (!steps.length && !(result.warnings || []).length && !(result.problems || []).length) {
+      box.append(node('div', 'empty', label + '：没有需要处理的项'))
+    }
+    for (const s of steps) {
+      const row = node('div', 'kh-item')
+      row.append(node('span', 't', `${s.op} ${s.from ?? s.target ?? ''}${s.to ? ' → ' + s.to : ''}`), node('span', 'w', s.reason || ''))
+      box.append(row)
+    }
+    for (const w of result.warnings || []) { const row = node('div', 'kh-item'); row.append(node('span', 'w', '⚠ ' + w)); box.append(row) }
+    for (const p of result.problems || []) { const row = node('div', 'kh-item'); row.append(node('span', 'w', '✘ ' + p)); box.append(row) }
+  }
+  $('migration-plan').addEventListener('click', async () => {
+    $('migration-status').textContent = '正在扫描旧布局…'
+    try {
+      const body = await dshApi('migration', { action: 'plan' })
+      if (!body.ok) throw new Error(body.error || '扫描失败')
+      renderMigration(body.result, '计划')
+      $('migration-status').textContent = `计划：${body.result.steps.length} 步（旧源 ${body.result.legacySourceCount} 个），告警 ${body.result.warnings.length} 条。只读预览，未写盘。`
+    } catch (e) { $('migration-status').textContent = '扫描失败：' + e.message }
+  })
+  $('migration-apply').addEventListener('click', async () => {
+    if (!window.confirm('将先备份机器区到库根 backups/，再复制旧源进内容寻址目录（原件保留、不硬删）。确认执行？')) return
+    $('migration-status').textContent = '正在备份并迁移…'
+    try {
+      const body = await dshApi('migration', { action: 'apply' })
+      if (!body.ok) throw new Error(body.error || '迁移失败')
+      const r = body.result
+      if (r.status === 'failed') {
+        $('migration-status').textContent = `迁移在第 ${r.completed.length + 1} 步失败：${r.error}。已完成步骤保留，备份在 ${r.backupDir}，可整体恢复。`
+        toast('迁移失败即停，备份可恢复。', 'err')
+      } else {
+        $('migration-status').textContent = `迁移完成：${r.completed.length} 步。备份在 ${r.backupDir}。`
+        toast('迁移完成，建议点「核对迁移」。', 'ok')
+      }
+      renderMigration(r, '执行')
+    } catch (e) { $('migration-status').textContent = '迁移失败：' + e.message; toast('迁移失败：' + e.message, 'err') }
+  })
+  $('migration-verify').addEventListener('click', async () => {
+    $('migration-status').textContent = '正在核对…'
+    try {
+      const body = await dshApi('migration', { action: 'verify' })
+      if (!body.ok) throw new Error(body.error || '核对失败')
+      renderMigration(body.result, '核对')
+      $('migration-status').textContent = body.result.ok ? '核对通过：四层齐全、旧源都有内容一致的新副本。' : `核对发现 ${body.result.problems.length} 个问题。`
+    } catch (e) { $('migration-status').textContent = '核对失败：' + e.message }
+  })
+
+  // 把一条审阅项翻译成「是什么 / 为什么在这 / 建议怎么处理」
+  function explainReview(item) {
+    var k = item.kind, p = item.payload || {}
+    var map = {
+      claim_update: {
+        what: p.op === 'retract' ? '请求撤回一条已有断言（认为它不再成立）。' : p.op === 'supersede' ? '用一条新断言取代旧断言（知识更新）。' : p.op === 'reverify' ? '笔记的原文段落发生变化，请复核这条旧断言是否仍被当前证据支持。' : '写入或修改一条知识断言。',
+        why: p.op === 'reverify' ? '系统不会自动改写旧断言；你确认当前证据仍支持后，才追加人工复验时间。' : 'Agent 按规则只能提案，不能自己改库；这条需要你判断内容是否正确、证据是否充分。',
+        how: p.op === 'reverify' ? '对照当前笔记与证据位置。仍成立就「接受」并记录复验；已不成立应改为撤回提案；拿不准可「延后」。' : '核对新断言与证据来源。内容正确就「接受」（接受后才真正入库）；不正确就「驳回」并写明原因；暂时拿不准就「延后」。',
+      },
+      merge_proposal: {
+        what: p.op === 'compact' ? '压缩归档提案（' + (p.compactKind || '') + '）：涉及 ' + (p.targetIds || []).length + ' 个目标。' + (p.reason || '') : p.op === 'retire_entity' ? '清理一个无效实体：' + (p.canonical || p.entityId || '') + '（数字/日期/数量类伪实体）。' : p.op === 'merge_entities' ? '合并两个同物多名实体：' + (p.canonical || '') + '（' + (p.sourceId || '') + ' → ' + (p.targetId || '') + '）。' : '实体维护提案（合并或清理）。',
+        why: p.op === 'compact' ? '压缩只把历史断言/无依赖实体转入归档展示，不物理删除；执行留 changeset 可撤销，但范围仍需你确认。' : '库里检出了疑似噪声实体或重复实体。清理能减少干扰，但删错会丢知识，所以必须你确认。',
+        how: p.op === 'compact' ? '核对目标清单：同意归档就「接受」（visibility 转 archived，status 与历史不动）；不想收起就「驳回」。duplicate_active 类只报告，接受也不会写库。' : p.op === 'merge_entities' ? '确认这两个名字指的是同一个东西就「接受」（别名并入、断言重指向）；是不同东西就「驳回」。' : '确认它确实是没有知识含义的数字/日期/数量就「接受」（实体退休、相关断言标记撤回）；若它其实有意义就「驳回」。',
+      },
+      conflict: {
+        what: '两条知识断言互相冲突（同一对象、同一关系，却指向不同结论）。',
+        why: '冲突不解决，检索时会出现自相矛盾的答案。系统把争议摆出来等你裁决。',
+        how: '看清两边各自证据。认可新说法就「接受」；认为旧说法仍成立就「驳回」；需要再查证就「延后」。',
+      },
+      gap: {
+        what: '发现一个知识缺口：某块内容该有但还没有。',
+        why: '帮你看到知识的空白，便于补全。这只是建议，不会自动写库。',
+        how: '觉得值得补就「接受」并去摄入相关材料；不重要就「驳回」；以后再说就「延后」。',
+      },
+      untracked: {
+        what: '发现有内容还没纳入知识库管理。',
+        why: '未纳管的内容不会进入检索与图谱。提示你决定是否纳入。',
+        how: '需要它参与检索就「接受」并摄入；不需要就「驳回」。',
+      },
+    }
+    var e = map[k] || { what: '一条待你处理的知识库提案。', why: item.reason || 'Agent 只能提案，变更需你批准后生效。', how: '看清内容后选择「接受 / 驳回 / 延后」。' }
+    return e
+  }
+
+  // 浮窗详情：相关断言/实体/证据（来自 item.payload，纯展示）
+  function reviewDetailHtml(item) {
+    var p = item.payload || {}
+    var rows = []
+    if (p.claim) rows.push(['相关断言', JSON.stringify(p.claim, null, 2)])
+    if (p.op && (p.entityId || p.sourceId)) rows.push(['涉及实体', (p.canonical ? p.canonical + '\n' : '') + (p.entityId || (p.sourceId + ' → ' + p.targetId))])
+    if (item.reason) rows.push(['提案理由', item.reason])
+    if (item.insight && item.insight.facts) rows.push(['AI 解读依据（确定性事实）', JSON.stringify(item.insight.facts, null, 2)])
+    if (p.targetId && p.op === 'retract') rows.push(['撤回目标', p.targetId])
+    var html = '<h5>详细内容</h5>'
+    if (!rows.length) html += '<div class="src">该提案没有更多结构化细节。</div>'
+    rows.forEach(function (r) { html += '<h5>' + escapeHtml(r[0]) + '</h5><pre>' + escapeHtml(r[1]) + '</pre>' })
+    html += '<div class="src">编号 ' + escapeHtml(item.id || '') + ' · 类型 ' + escapeHtml(item.kind || '') + ' · 严重度 ' + (item.severity || 0) + '</div>'
+    if (item.createdAt) html += '<div class="src">提出时间 ' + escapeHtml(fmtTime(item.createdAt)) + '</div>'
+    return html
+  }
+  function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] }) }
+  function fmtTime(iso) { try { return new Date(iso).toLocaleString('zh-CN', { hour12: false }) } catch (e) { return iso } }
+  function kindLabel(k) { return { claim_update: '断言变更', merge_proposal: '实体清理/合并', conflict: '断言冲突', gap: '知识缺口', untracked: '未纳管内容', ontology_proposal: '本体提案' }[k] || k }
+
+  function manageError(msg) { var b = $('manage-error'); clear(b); if (msg) b.append(notice(msg, 'error')) }
+
+  async function loadManagePage({ reset = false } = {}) {
+    const m = state.manage
+    const tab = m.tab
+    if (reset) m.pages[tab] = emptyManagePage()
+    const page = m.pages[tab]
+    if (page.loading || (!reset && !page.hasMore)) return
+    page.loading = true
+    try {
+      const r = await dshApi('reviewPage', { tab, offset: reset ? 0 : page.items.length, limit: 10 })
+      if (!r.ok) throw new Error(r.error || '审阅加载失败')
+      if (state.manage.tab !== tab) return
+      const result = r.result
+      const target = state.manage.pages[tab]
+      target.items = reset ? (result.items || []) : target.items.concat(result.items || [])
+      target.total = result.total || 0
+      target.offset = target.items.length
+      target.hasMore = result.hasMore === true
+      state.manage.counts = result.counts || state.manage.counts
+      renderManage()
+    } catch (e) { manageError(e.message) }
+    finally { page.loading = false }
+  }
+
+  async function loadManage() {
+    if (state.manage.loading) return
+    state.manage.loading = true
+    manageError('')
+    try {
+      const od = await dshApi('ontologyDetail', {})
+      if (!od.ok) throw new Error(od.error || '本体加载失败')
+      state.manage.onto = od.result
+      await loadManagePage({ reset: true })
+    } catch (e) { manageError(e.message) }
+    finally { state.manage.loading = false }
+  }
+
+  // 单条/批量操作后只重置当前页签，不重新拉全量与本体。
+  async function reloadManageTab() {
+    state.manage.selected.clear()
+    await loadManagePage({ reset: true })
+  }
+
+  // 处理动作：即时反馈 + 防重复 + 局部刷新
+  async function doReviewAction(item, action, extra, card) {
+    if (card) card.classList.add('busy')
+    try {
+      var payload = Object.assign({ id: item.id }, extra || {})
+      const r = await dshApi(action, payload)
+      if (!r.ok) { toast('操作失败：' + (r.error || '未知错误'), 'err'); if (card) card.classList.remove('busy'); return }
+      var msg = action === 'reviewAccept' ? '已接受，变更已生效。' : action === 'reviewReject' ? '已驳回。' : action === 'reviewDefer' ? '已延后，可在「已延后」页签恢复。' : action === 'reviewResume' ? '已恢复到待处理。' : '完成。'
+      toast(msg, 'ok')
+      await reloadManageTab()
+    } catch (e) { toast('操作异常：' + e.message, 'err'); if (card) card.classList.remove('busy') }
+  }
+
+  function renderReviewCard(item, mode, multi) {
+    var e = explainReview(item)
+    var ai = item.insight && item.insight.what ? { what: item.insight.what, why: item.insight.why, how: item.insight.how } : null
+    if (ai) e = ai
+    var box = node('div', 'review-item'); box.dataset.id = item.id
+    var statusText = { pending: '待处理', deferred: '已延后', accepted: '已接受', rejected: '已驳回' }[item.status] || item.status
+    var head = node('div', 'ri-title', item.title || kindLabel(item.kind))
+    if (multi) {
+      var cb = node('input'); cb.type = 'checkbox'; cb.checked = state.manage.selected.has(item.id)
+      cb.style.cssText = 'margin:0 8px 0 0;vertical-align:middle'
+      cb.addEventListener('change', function () {
+        if (cb.checked) state.manage.selected.add(item.id); else state.manage.selected.delete(item.id)
+        syncMultiToolbar()
+      })
+      head.prepend(cb)
+    }
+    box.append(head)
+    var meta = node('div', 'ri-kind', kindLabel(item.kind) + ' · 严重度 ' + (item.severity || 0))
+    if (ai) { var aiBadge = node('span', 'badge', 'AI 解读'); aiBadge.style.marginLeft = '8px'; aiBadge.title = item.insight.model ? ('模型 ' + item.insight.model + ' · ' + (item.insight.generatedAt || '')) : ''; meta.append(aiBadge) }
+    if (mode !== 'pending') { var st = node('span', 'ri-status ' + item.status, statusText); st.style.marginLeft = '8px'; meta.append(st) }
+    box.append(meta)
+    // 三段说明（默认显示）
+    if (mode === 'pending' || mode === 'deferred') {
+      box.append(explRow('what', '是什么', e.what))
+      box.append(explRow('why', '为什么在这', e.why))
+      box.append(explRow('how', '建议怎么做', e.how))
+    } else {
+      var when = item.updatedAt || item.createdAt
+      box.append(explRow('what', '是什么', e.what))
+      var hist = node('div', 'ri-row')
+      hist.append(node('span', 'k', '处理结果'))
+      hist.append(node('span', 'v', statusText + ' · ' + fmtTime(when) + (item.reason ? ' · ' + item.reason : '')))
+      box.append(hist)
+    }
+    // 悬停浮窗详情
+    var pop = node('div', 'ri-pop'); pop.innerHTML = reviewDetailHtml(item); box.append(pop)
+    // 操作按钮
+    var act = node('div', 'settings-actions')
+    if (mode === 'pending') {
+      var ok = node('button', 'btn primary', '接受'); ok.addEventListener('click', function () { doReviewAction(item, 'reviewAccept', {}, box) })
+      var no = node('button', 'btn', '驳回'); no.addEventListener('click', function () { askRejectReason(function (reason) { doReviewAction(item, 'reviewReject', { reason: reason }, box) }) })
+      var df = node('button', 'btn', '延后'); df.addEventListener('click', function () { doReviewAction(item, 'reviewDefer', {}, box) })
+      act.append(ok, no, df)
+    } else if (mode === 'deferred') {
+      var rs = node('button', 'btn primary', '恢复待处理'); rs.addEventListener('click', function () { doReviewAction(item, 'reviewResume', {}, box) })
+      var ok2 = node('button', 'btn', '接受'); ok2.addEventListener('click', function () { doReviewAction(item, 'reviewAccept', {}, box) })
+      var no2 = node('button', 'btn', '驳回'); no2.addEventListener('click', function () { askRejectReason(function (reason) { doReviewAction(item, 'reviewReject', { reason: reason }, box) }) })
+      act.append(rs, ok2, no2)
+    }
+    if (act.children.length) box.append(act)
+    return box
+  }
+  function explRow(cls, k, v) { var r = node('div', 'ri-row ' + cls); r.append(node('span', 'k', k)); r.append(node('span', 'v', v)); return r }
+
+  function renderManage() {
+    var m = state.manage, onto = m.onto
+    var counts = m.counts || { pending: 0, deferred: 0, resolved: 0 }
+    $('review-sub').textContent = '待处理 ' + (counts.pending || 0) + ' · 已延后 ' + (counts.deferred || 0) + ' · 已处理 ' + (counts.resolved || 0) + '（每次加载 10 条）'
+    document.querySelectorAll('#review-tabs button').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.rtab === m.tab)
+      var label = { pending: '待处理', deferred: '已延后', resolved: '已处理' }[b.dataset.rtab]
+      b.textContent = label + '（' + (counts[b.dataset.rtab] || 0) + '）'
+    })
+    var page = m.pages[m.tab]
+    const rl = $('review-list')
+    // 切页签 / 切换多选模式 / 重载时整表重绘；追加下一页时只 append 新卡片（保住滚动位置）。
+    if (m.renderedTab !== m.tab || m.renderedMulti !== m.multi || m.renderedCount > page.items.length) {
+      clear(rl)
+      m.renderedTab = m.tab
+      m.renderedCount = 0
+      m.renderedMulti = m.multi
+    }
+    if (!page.items.length) {
+      rl.append(node('div', 'empty', m.tab === 'pending' ? '队列已清空' : m.tab === 'deferred' ? '没有延后项' : '还没有处理历史'))
+    }
+    for (var i = m.renderedCount; i < page.items.length; i++) rl.append(renderReviewCard(page.items[i], m.tab, m.multi))
+    m.renderedCount = page.items.length
+    var more = $('review-more')
+    if (!more || more.parentNode !== rl) { more = node('div', 'muted', ''); more.id = 'review-more'; rl.append(more) }
+    more.textContent = page.hasMore
+      ? (page.loading ? '正在加载更多…' : '继续下滑加载下一批')
+      : (page.items.length ? '已全部加载' : '')
+    syncMultiToolbar()
+    observeManageCards()
+    // 本体提案
+    const props = (onto && onto.proposals) || []
+    $('onto-sub').textContent = props.length ? props.length + ' 条待批准' : '没有待批准提案'
+    const pl = clear($('onto-proposals'))
+    if (!props.length) pl.append(node('div', 'empty', '没有待批准提案'))
+    props.forEach(function (p) {
+      const box = node('div', 'card'); box.style.marginBottom = '10px'
+      box.append(node('strong', '', (p.kind || '') + ' ' + (p.name || p.id)))
+      if (p.question) box.append(node('div', 'kv', p.question))
+      const act = node('div', 'settings-actions')
+      const ok = node('button', 'btn primary', '批准'); ok.addEventListener('click', async function () { box.style.opacity = '.6'; const r = await dshApi('approveOntologyProposal', { id: p.id }); if (!r.ok) { toast('批准失败：' + r.error, 'err'); box.style.opacity = '' } else { toast('已批准并入本体。', 'ok'); loadManage() } })
+      const no = node('button', 'btn', '驳回'); no.addEventListener('click', async function () { const reason = window.prompt('驳回原因（必填）：'); if (!reason) return; const r = await dshApi('rejectOntologyProposal', { id: p.id, reason: reason }); if (!r.ok) manageError(r.error); else { toast('已驳回。', 'ok'); loadManage() } })
+      act.append(ok, no); box.append(act); pl.append(box)
+    })
+    const sum = clear($('onto-summary'))
+    if (onto) sum.append(node('div', 'kv', '本体版本 ' + onto.version + ' · 类 ' + (onto.classes || []).length + ' · 关系 ' + (onto.properties || []).length + ' · 实体 ' + onto.stats.entities + ' · 断言 ' + onto.stats.claims))
+  }
+  // ── 多选批量 / 视口解读 / 滚动加载 ──
+  function syncMultiToolbar() {
+    var m = state.manage
+    $('review-multi').textContent = m.multi ? '退出多选' : '多选'
+    var n = m.selected.size
+    $('review-selected-hint').textContent = m.multi ? (n ? '已选 ' + n + ' 条' : '勾选要批量处理的条目') : ''
+    ;['review-accept-many', 'review-reject-many', 'review-defer-many'].forEach(function (id) { $(id).hidden = !m.multi })
+    $('review-accept-many').textContent = '接受所选' + (n ? '（' + n + '）' : '')
+    $('review-reject-many').textContent = '驳回所选' + (n ? '（' + n + '）' : '')
+    $('review-defer-many').textContent = '延后所选' + (n ? '（' + n + '）' : '')
+  }
+
+  function findManageItem(id) {
+    var page = state.manage.pages[state.manage.tab]
+    for (var i = 0; i < page.items.length; i++) if (page.items[i].id === id) return page.items[i]
+    return null
+  }
+
+  var manageCardObserver = null
+  var manageSentinelObserver = null
+  function observeManageCards() {
+    if (!('IntersectionObserver' in window)) return
+    if (!manageCardObserver) {
+      manageCardObserver = new IntersectionObserver(function (entries) {
+        var ids = []
+        for (var k = 0; k < entries.length; k++) {
+          var en = entries[k]
+          if (!en.isIntersecting) continue
+          var item = findManageItem(en.target.dataset.id)
+          if (!item || item.insight) continue
+          if (state.manage.tab === 'resolved') continue
+          if (state.manage.insightRequested.has(item.id)) continue
+          state.manage.insightRequested.add(item.id)
+          ids.push(item.id)
+        }
+        if (ids.length) { dshApi('reviewInsights', { ids: ids }).catch(function () { }); ensureInsightPolling() }
+      }, { rootMargin: '120px 0px' })
+    }
+    manageCardObserver.disconnect()
+    document.querySelectorAll('#review-list .review-item').forEach(function (card) { manageCardObserver.observe(card) })
+    if (!manageSentinelObserver) {
+      manageSentinelObserver = new IntersectionObserver(function (entries) {
+        if (!entries.some(function (e) { return e.isIntersecting })) return
+        var page = state.manage.pages[state.manage.tab]
+        if (page && page.hasMore && !page.loading) loadManagePage()
+      }, { rootMargin: '240px 0px' })
+    }
+    var sentinel = $('review-sentinel')
+    if (sentinel) { manageSentinelObserver.disconnect(); manageSentinelObserver.observe(sentinel) }
+  }
+
+  function ensureInsightPolling() {
+    var m = state.manage
+    if (m.insightTimer) return
+    m.insightTimer = setInterval(async function () {
+      var st = null
+      try { var r = await dshApi('reviewInsightStatus', {}); if (r.ok) st = r.result } catch (e) { }
+      if (!st) return
+      if ((st.done || 0) + (st.failed || 0) > m.insightTick) {
+        m.insightTick = (st.done || 0) + (st.failed || 0)
+        await refreshManageInsights()
+      }
+      if (!st.running && !(st.queued > 0)) { clearInterval(m.insightTimer); m.insightTimer = null }
+    }, 1500)
+  }
+
+  async function refreshManageInsights() {
+    var m = state.manage
+    var page = m.pages[m.tab]
+    var limit = Math.min(50, Math.max(10, page.items.length))
+    try {
+      var r = await dshApi('reviewPage', { tab: m.tab, offset: 0, limit: limit })
+      if (!r.ok) return
+      var map = new Map()
+      ;(r.result.items || []).forEach(function (it) { map.set(it.id, it) })
+      page.items.forEach(function (item, idx) {
+        var upd = map.get(item.id)
+        if (!upd || !upd.insight || item.insight) return
+        page.items[idx] = upd
+        var old = document.querySelector('#review-list .review-item[data-id="' + upd.id + '"]')
+        if (old) old.replaceWith(renderReviewCard(upd, m.tab, m.multi))
+      })
+    } catch (e) { /* 解读刷新失败不影响操作 */ }
+  }
+
+  function askRejectReason(cb) {
+    var wrap = node('div', 'modal-mask')
+    var card = node('div', 'modal-card')
+    card.append(node('h3', '', '驳回原因（可选）'))
+    card.append(node('div', 'muted', '原因会写入队列历史，便于复盘，也让 Agent 不再重复提同一提案；留空会记为「人工驳回（未填原因）」。'))
+    var chips = node('div', 'modal-chips')
+    var input = node('input', 'input'); input.placeholder = '点上面的快捷原因，或自己写一句'
+    ;['证据不足', '重复提案', '误报', '暂不需要'].forEach(function (text) {
+      var b = node('button', 'btn', text)
+      b.addEventListener('click', function () { input.value = text; chips.querySelectorAll('button').forEach(function (x) { x.classList.toggle('primary', x === b) }) })
+      chips.append(b)
+    })
+    var act = node('div', 'settings-actions')
+    var ok = node('button', 'btn primary', '确认驳回')
+    ok.addEventListener('click', function () { wrap.remove(); cb(input.value.trim()) })
+    var cancel = node('button', 'btn', '取消'); cancel.addEventListener('click', function () { wrap.remove() })
+    act.append(ok, cancel)
+    card.append(chips, input, act)
+    wrap.append(card)
+    document.body.append(wrap)
+  }
+
+  async function runBatch(action) {
+    var m = state.manage
+    var ids = Array.from(m.selected)
+    if (!ids.length) { toast('先勾选要处理的条目。', 'info'); return }
+    var label = { accept: '接受', reject: '驳回', defer: '延后' }[action] || action
+    var doIt = async function (reason) {
+      var r = await dshApi('reviewBatch', { ids: ids, action: action, reason: reason })
+      var res = r.result || {}
+      if (!r.ok && !res.applied) { toast('批量失败：' + (r.error || '未知错误'), 'err'); return }
+      var failed = (res.failed || []).length
+      toast('已' + label + ' ' + (res.applied || 0) + ' 条' + (failed ? '，失败 ' + failed + ' 条' : '') + '。', failed ? 'err' : 'ok')
+      m.selected.clear()
+      await reloadManageTab()
+    }
+    if (action === 'reject') askRejectReason(doIt)
+    else if (window.confirm('确认对所选 ' + ids.length + ' 条执行「' + label + '」？')) doIt(null)
+  }
+
+  $('review-multi').addEventListener('click', function () {
+    state.manage.multi = !state.manage.multi
+    if (!state.manage.multi) state.manage.selected.clear()
+    renderManage()
+  })
+  $('review-accept-many').addEventListener('click', function () { runBatch('accept') })
+  $('review-reject-many').addEventListener('click', function () { runBatch('reject') })
+  $('review-defer-many').addEventListener('click', function () { runBatch('defer') })
+  document.querySelectorAll('#review-tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.manage.tab = b.dataset.rtab
+      state.manage.selected.clear()
+      var page = state.manage.pages[state.manage.tab]
+      if (page.items.length) renderManage()
+      else loadManagePage({ reset: true })
+    })
+  })
+  $('manage-refresh').addEventListener('click', loadManage)
+
+  // ── 设置页：知识库管理 ──
+  async function renderVault() {
+    const box = clear($('vault-card'))
+    const h = node('h2', '', '知识库'); h.style.cssText = 'margin:0 0 4px;font-size:16px'; box.append(h)
+    const cfgR = await dshApi('getConfig', {})
+    if (!cfgR.ok) { box.append(node('div', 'muted', cfgR.error || '读取失败')); return }
+    const cfg = cfgR.result
+    box.append(node('div', 'muted', '当前库：' + (cfg.activeVault || '未指定')))
+    const list = node('div'); list.style.marginTop = '10px'
+    ;(cfg.vaults || []).forEach(function (v) {
+      const row = node('div', 'candidate'); row.style.cursor = 'default'
+      row.append(node('span', 'path', (v.name || v.path) + (v.path === cfg.activeVault ? '（使用中）' : '')))
+      if (v.path !== cfg.activeVault) {
+        const sw = node('button', 'btn', '切换'); sw.addEventListener('click', async function () { const r = await dshApi('setActiveVault', { path: v.path }); if (!r.ok) manageError(r.error); else { renderVault(); loadIntake(true) } })
+        const rm = node('button', 'btn', '移除'); rm.addEventListener('click', async function () { if (!window.confirm('仅从列表移除「' + (v.name || v.path) + '」？不会删除磁盘文件。')) return; const r = await dshApi('removeVault', { path: v.path }); if (!r.ok) manageError(r.error); else renderVault() })
+        row.append(sw, rm)
+      }
+      list.append(row)
+    })
+    box.append(list)
+    const addRow = node('div', 'settings-actions')
+    const input = node('input', 'input'); input.placeholder = '新库目录绝对路径'; input.style.flex = '1'
+    const add = node('button', 'btn primary', '保存并初始化')
+    add.addEventListener('click', async function () {
+      const p = input.value.trim(); if (!p) return
+      const r1 = await dshApi('setVault', { vault: p, name: p.split(/[\\/]/).pop() })
+      if (!r1.ok) { manageError(r1.error); return }
+      const r2 = await dshApi('initVault', { vault: p })
+      if (!r2.ok) { manageError(r2.error); return }
+      await dshApi('rebuildIndex', {})
+      input.value = ''; renderVault(); loadIntake(true)
+    })
+    addRow.append(input, add); box.append(addRow)
+  }
+
+function settingCard(label,desc,input){const card=node('div','card setting-row'),caption=node('label','',label);caption.htmlFor=input.id;card.append(caption,node('div','desc',desc),input);return card}
+function selectField(id,options,value){const select=node('select');select.id=id;for(const item of options){const option=node('option','',item.label);option.value=String(item.value);option.selected=String(item.value)===String(value);select.append(option)}return select}
+function numberField(id,value,min,max){const input=node('input');input.id=id;input.type='number';input.min=min;input.max=max;input.value=value;return input}
+function checkField(id,label,checked){const wrap=node('label','check');const input=node('input');input.id=id;input.type='checkbox';input.checked=checked;wrap.append(input,node('span','',label));return wrap}
+function selectedModelIndex(){const current=state.settings.data?.settings?.defaultModel;if(!current)return '';const index=state.settings.models.findIndex(m=>m.provider===current.provider&&m.model===current.model);return index<0?'current':String(index)}
+function renderSettings(){
+  const panel=clear($('settings-panel')),saved=state.settings.data?.settings
+  clear($('settings-error'))
+  if(!saved){panel.append(node('div','card',state.settings.loading?'正在读取模型与设置…':'打开设置时加载'));return}
+  if(state.settings.data.modelsError)$('settings-error').append(notice('模型列表读取失败：'+state.settings.data.modelsError+'。保存时会保留当前模型，除非你另选。','error'))
+  const models=state.settings.models,modelSelect=node('select');modelSelect.id='set-model'
+  const follow=node('option','','跟随 DSH 默认模型');follow.value='';modelSelect.append(follow)
+  const groups=new Map()
+  models.forEach((m,index)=>{const key=m.provider+'|'+(m.providerName||m.provider);if(!groups.has(key))groups.set(key,[]);groups.get(key).push({m,index})})
+  for(const [key,items] of groups){const group=node('optgroup');group.label=key.split('|')[1];for(const {m,index} of items){const option=node('option','',m.name||m.model);option.value=String(index);group.append(option)}modelSelect.append(group)}
+  if(selectedModelIndex()==='current'){const option=node('option','',`保留当前：${saved.defaultModel.provider} / ${saved.defaultModel.model}`);option.value='current';modelSelect.append(option)}
+  modelSelect.value=selectedModelIndex()
+  const modelCard=settingCard('默认摄入模型','之后的大纲、抽取和维护调用默认使用这个模型；单次摄入仍可临时覆盖。',modelSelect);modelCard.classList.add('settings-wide')
+  const modelDetail=node('div','settings-current');modelDetail.id='model-detail'
+  const updateModelDetail=()=>{const index=modelSelect.value,m=index===''?null:models[Number(index)];modelDetail.textContent=m?`${m.providerName||m.provider} · ${m.name||m.model}${m.description?' — '+m.description:''}`:(index==='current'?'保留当前已保存模型。':'由 DSH 按当前提供商与模型配置选择。')}
+  modelSelect.addEventListener('change',updateModelDetail);updateModelDetail();modelCard.append(modelDetail)
+  panel.append(modelCard)
+  panel.append(settingCard('同时进行的摄入数','默认 1，最多 3；单文件与批量队列共享额度。',selectField('set-concurrency',[{value:1,label:'1（推荐）'},{value:2,label:'2'},{value:3,label:'3'}],saved.maxIngestConcurrency)))
+  panel.append(settingCard('审阅页每页条数','1–100 条，避免待办一次铺得过长。',numberField('set-review-limit',saved.reviewLimit,1,100)))
+  panel.append(settingCard('检索结果打开方式','控制 DSH 快速检索中点击结果后的行为。',selectField('set-open-mode',[{value:'preview',label:'右侧预览'},{value:'external',label:'系统默认应用'},{value:'none',label:'不打开'}],saved.searchOpenMode)))
+  panel.append(settingCard('图谱节点上限','50–3000；大库适当降低可提高流畅度。',numberField('set-graph-max',saved.graphMaxNodes,50,3000)))
+  const renderCheck=checkField('set-auto-render','摄入完成后自动重建页面与索引',saved.autoRenderAfterIngest);panel.append(settingCard('自动重建','关闭后需要在高级功能里手动重建。',renderCheck))
+  const labelsCheck=checkField('set-graph-labels','图谱默认显示节点标签',saved.graphShowLabels);panel.append(settingCard('图谱标签','在打开的图谱页里仍可临时调整。',labelsCheck))
+  const watchCheck=checkField('set-watch-notes','监听 notes 的结构变化并标记待同步',saved.watchNotes);panel.append(settingCard('笔记结构监听','只读笔记并写 .wiki 索引；编辑后不会自动调用模型。',watchCheck))
+  const autoSaveCheck=checkField('set-auto-ingest-save','保存笔记后自动进行语义同步',saved.autoIngestOnSave);panel.append(settingCard('保存即摄入（默认关闭）','开启后每次保存都可能产生模型费用；建议保持关闭，在「同步健康」手动同步。',autoSaveCheck))
+  const fresh=saved.freshnessDefaults||{note:180,literature:730,reflection:90}
+  panel.append(settingCard('主笔记复验周期（天）','note 类断言默认复验周期；到期只标待复验，不自动退休/删除。本体属性可声明 never 覆盖。',numberField('set-fresh-note',fresh.note,1,3650)))
+  panel.append(settingCard('第三方文献复验周期（天）','literature 类断言默认复验周期；文献慢过期。',numberField('set-fresh-literature',fresh.literature,1,3650)))
+  panel.append(settingCard('个人感悟复验周期（天）','reflection 类断言默认复验周期。',numberField('set-fresh-reflection',fresh.reflection,1,3650)))
+  $('settings-save').disabled=state.settings.saving
+}
+function studioToken(){return new URLSearchParams(location.search).get('token')||''}
+async function loadSettings(force=false){
+  if(state.settings.loading)return
+  if(state.settings.data&&!force){renderSettings();return}
+  state.settings.loading=true;$('settings-status').classList.remove('error');$('settings-status').textContent='正在读取设置…';renderSettings()
+  try{const response=await fetch('studio-settings?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'读取设置失败');state.settings.data=body.result;state.settings.models=body.result.models||[];$('settings-status').textContent='';renderSettings();renderVault()}
+  catch(e){clear($('settings-panel')).append(node('div','card','设置加载失败'));$('settings-status').textContent=e.message;$('settings-status').classList.add('error')}
+  finally{state.settings.loading=false;$('settings-save').disabled=state.settings.saving}
+}
+async function saveSettings(){
+  if(state.settings.saving||!state.settings.data)return
+  state.settings.saving=true;$('settings-save').disabled=true;$('settings-status').classList.remove('error');$('settings-status').textContent='正在保存…'
+  try{
+    const modelIndex=$('set-model').value;let defaultModel=null
+    if(modelIndex==='current')defaultModel=state.settings.data.settings.defaultModel
+    else if(modelIndex!==''){const m=state.settings.models[Number(modelIndex)];if(!m)throw new Error('所选模型已不在列表中，请刷新后重试');defaultModel={provider:m.provider,model:m.model}}
+    const settings={defaultModel,maxIngestConcurrency:Number($('set-concurrency').value),reviewLimit:Number($('set-review-limit').value),searchOpenMode:$('set-open-mode').value,graphMaxNodes:Number($('set-graph-max').value),autoRenderAfterIngest:$('set-auto-render').checked,graphShowLabels:$('set-graph-labels').checked,watchNotes:$('set-watch-notes').checked,autoIngestOnSave:$('set-auto-ingest-save').checked,freshnessDefaults:{note:Number($('set-fresh-note').value),literature:Number($('set-fresh-literature').value),reflection:Number($('set-fresh-reflection').value)}}
+    const response=await fetch('studio-settings',{method:'POST',headers:{'content-type':'application/json','x-wiki-studio-token':studioToken()},body:JSON.stringify({settings})})
+    const body=await response.json();if(!body.ok)throw new Error(body.error||'保存失败')
+    state.settings.data=body.result;state.settings.models=body.result.models||[];$('settings-status').textContent='已保存。之后的摄入将使用新设置。';renderSettings()
+  }catch(e){$('settings-status').textContent=e.message;$('settings-status').classList.add('error')}
+  finally{state.settings.saving=false;$('settings-save').disabled=false}
+}
+$('settings-save').addEventListener('click',saveSettings)
+$('settings-reload').addEventListener('click',()=>{ $('settings-status').classList.remove('error');loadSettings(true) })
+function renderAll(){show(state.view);renderStats();renderHome();renderWarnings();renderNotes();renderHealth()}
+async function load(){$('main').classList.add('loading');clear($('error'));try{const r=await fetch('studio-data'+location.search,{cache:'no-store'});const body=await r.json();if(!body.ok)throw new Error(body.error||'读取失败');state.data=body.result;renderAll();if(state.view==='settings')loadSettings(true)}catch(e){$('error').append(notice(e.message+'。请从 DSH 的“打开 Wiki Studio”重新进入。','error'))}finally{$('main').classList.remove('loading')}}
+load()
+resumeNoteSync()
+</script>
+</body>
+</html>

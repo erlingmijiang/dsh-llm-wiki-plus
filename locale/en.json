@@ -1,0 +1,26 @@
+{
+  "dsh-llm-wiki-plus": {
+    "display_name": "LLM Wiki Plus",
+    "description": "Claims as truth, ontology as gate. A knowledge base that maintains itself.",
+    "search_placeholder": "Search claims, entities, pages…",
+    "tab_search": "Search",
+    "tab_library": "Library",
+    "empty_hint": "Pick a vault (containing .wiki/ and wiki/), then try a term",
+    "no_result": "No hits",
+    "open_page": "Open page",
+    "view_claim": "View claim",
+    "no_vault": "No library selected",
+    "pick_vault": "Pick vault root",
+    "vault_path": "Vault path",
+    "stats_pages": "Pages",
+    "stats_claims": "Claims",
+    "stats_entities": "Entities",
+    "stats_orphans": "Orphans",
+    "stats_broken": "Broken links",
+    "kind_claim": "Claim",
+    "kind_page": "Page",
+    "kind_entity": "Entity",
+    "loading": "Loading…",
+    "error": "Something went wrong"
+  }
+}

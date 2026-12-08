@@ -1,0 +1,342 @@
+// 批量摄入任务队列：Host 后台执行，页面切走也不会停。
+// 状态持久化到 .wiki/jobs/<batchId>.json；重启后 running 项标记为 interrupted。
+// 并发：全局信号量（跨库、跨批次共享），默认 1，可在设置里调到 2–3，
+// 目的是不让同一批模型调用叠在一起被厂商限流。
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { ulid } from './ulid.js'
+import { vaultPaths } from './store.js'
+import { Wiki } from './lib.js'
+import { ingestSource } from './ingest-pipeline.js'
+
+const MAX_BATCHES = 30
+
+// ─── 全局摄入信号量 ────────────────────────────────────────────
+const GLOBAL = { active: 0, waiters: [] }
+
+/** 在全局并发额度内执行 fn；limit 每次出队时重新读取。 */
+export function ingestSlot(limit, fn) {
+  return new Promise((resolve, reject) => {
+    GLOBAL.waiters.push({ fn, resolve, reject, limit })
+    pump()
+  })
+}
+
+function pump() {
+  while (GLOBAL.waiters.length) {
+    const head = GLOBAL.waiters[0]
+    const limit = Math.max(1, Math.min(3, Number(head.limit) || 1))
+    if (GLOBAL.active >= limit) break
+    GLOBAL.waiters.shift()
+    GLOBAL.active++
+    Promise.resolve()
+      .then(head.fn)
+      .then(head.resolve, head.reject)
+      .finally(() => {
+        GLOBAL.active--
+        pump()
+      })
+  }
+}
+
+/** 当前并发占用（给 UI 显示排队用）。 */
+export function ingestSlots() {
+  return { active: GLOBAL.active, waiting: GLOBAL.waiters.length }
+}
+
+function countBy(items, status) {
+  return items.filter((i) => i.status === status).length
+}
+
+/** 实时刷新批次计数：每完成一项就同步 done/skipped/failed，
+ *  否则 Studio 队列卡在整批结束前一直显示 0/n（2026-12-04 修复）。 */
+function refreshCounts(job) {
+  job.done = countBy(job.items, 'done')
+  job.skipped = countBy(job.items, 'skipped')
+  job.failed = countBy(job.items, 'failed')
+  return job
+}
+
+export class IngestJobQueue {
+  constructor(vaultRoot, createLlm, shouldAutoRender = () => true, opts = {}) {
+    this.vaultRoot = vaultRoot
+    this.createLlm = createLlm
+    this.shouldAutoRender = shouldAutoRender
+    this.getLimit = typeof opts.getLimit === 'function' ? opts.getLimit : () => 1
+    this.getAlignmentBackend = typeof opts.getAlignmentBackend === 'function' ? opts.getAlignmentBackend : () => null
+    // 图片随笔记：由 Host 注入解析器（attachments 保存 + 模型能力判断）；缺省不影响纯文本摄入。
+    this.getMedia = typeof opts.getMedia === 'function' ? opts.getMedia : null
+    this.dir = path.join(vaultPaths(vaultRoot).dot, 'jobs')
+    fs.mkdirSync(this.dir, { recursive: true })
+    this.scheduled = new Set()
+    this.recoverInterrupted()
+  }
+
+  recoverInterrupted() {
+    for (const file of this.listFiles()) {
+      const job = readJson(file)
+      if (!job) continue
+      let changed = false
+      for (const item of job.items ?? []) {
+        if (item.status === 'running') {
+          item.status = 'interrupted'
+          item.error = 'DSH 重启导致中断'
+          changed = true
+        }
+      }
+      if (job.status === 'running' || job.status === 'cancelling') {
+        job.status = 'interrupted'
+        job.updatedAt = new Date().toISOString()
+        changed = true
+      }
+      if (changed) writeJson(file, job)
+    }
+  }
+
+  listFiles() {
+    if (!fs.existsSync(this.dir)) return []
+    return fs.readdirSync(this.dir)
+      .filter((f) => f.endsWith('.json'))
+      .sort()
+      .map((f) => path.join(this.dir, f))
+  }
+
+  list() {
+    return this.listFiles()
+      .map((f) => readJson(f))
+      .filter(Boolean)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, MAX_BATCHES)
+  }
+
+  get(id) {
+    return readJson(path.join(this.dir, `${id}.json`))
+  }
+
+  start(sources, options = {}) {
+    const unique = [...new Set((sources ?? []).filter(Boolean))]
+    if (!unique.length) throw new Error('没有可摄入的源文件')
+    const now = new Date().toISOString()
+    const job = {
+      id: `job_${ulid().toLowerCase()}`,
+      createdAt: now,
+      updatedAt: now,
+      status: 'queued',
+      sessionId: options.sessionId ?? null,
+      provider: options.provider ?? null,
+      model: options.model ?? null,
+      total: unique.length,
+      done: 0,
+      failed: 0,
+      skipped: 0,
+      items: unique.map((source) => ({
+        source,
+        status: 'queued',
+        percent: 0,
+        phase: '排队中',
+        claims: 0,
+        llmCalls: 0,
+        error: null,
+      })),
+    }
+    this.save(job)
+    this.schedule(job)
+    return job
+  }
+
+  save(job) {
+    job.updatedAt = new Date().toISOString()
+    writeJson(path.join(this.dir, `${job.id}.json`), job)
+  }
+
+  schedule(job) {
+    if (this.scheduled.has(job.id)) return
+    this.scheduled.add(job.id)
+    const limit = Math.max(1, Math.min(3, Number(this.getLimit()) || 1))
+    ingestSlot(limit, async () => {
+      this.scheduled.delete(job.id)
+      const cur = this.get(job.id)
+      if (!cur || cur.status !== 'queued') return
+      await this.execute(job)
+    }).catch(() => { /* execute 内部已落状态 */ })
+  }
+
+  async execute(job) {
+    job.status = 'running'
+    job.cancelRequested = false
+    this.save(job)
+    let cancelled = false
+    let lastSave = 0
+    try {
+      for (const item of job.items) {
+        const live = this.get(job.id)
+        if (live?.cancelRequested) { cancelled = true; break }
+        if (item.status !== 'queued') continue
+        item.status = 'running'
+        item.phase = '准备'
+        this.save(job)
+        try {
+          const wiki = new Wiki(this.vaultRoot)
+          const llm = this.createLlm(job)
+          let media = null
+          try {
+            media = this.getMedia ? await this.getMedia(item.source, { provider: job.provider, model: job.model }) : null
+          } catch (error) {
+            media = { images: [], warnings: [`图片解析失败：${error.message}`] }
+          }
+          const result = await ingestSource(wiki, item.source, {
+            llm,
+            resume: true,
+            images: media?.images ?? [],
+            mediaWarnings: media?.warnings ?? [],
+            alignmentBackend: this.getAlignmentBackend(),
+            provider: job.provider,
+            model: job.model,
+            onProgress: ({ percent, phase }) => {
+              item.percent = percent
+              item.phase = phase
+              const now = Date.now()
+              if (now - lastSave > 400) { lastSave = now; this.save(job) }
+              const cur = this.get(job.id)
+              if (cur?.cancelRequested) {
+                const err = new Error('已取消')
+                err.code = 'INGEST_CANCELLED'
+                throw err
+              }
+            },
+          })
+          item.percent = 100
+          item.claims = result.claims ?? 0
+          item.llmCalls = result.llmCalls ?? 0
+          item.parsed = result.parsed ?? 0
+          item.writeErrors = (result.writeErrors ?? []).length
+          item.warning = result.zeroClaimWarning ?? null
+          item.diagnostics = result.extractDiagnostics ?? null
+          item.mediaWarnings = result.media?.warnings ?? []
+          item.mediaImages = result.media?.images ?? 0
+          item.status = result.status === 'skipped' ? 'skipped' : 'done'
+          item.phase = result.status === 'skipped'
+            ? '内容未变，已跳过'
+            : (item.claims === 0 ? '完成（0 条断言）' : '完成')
+        } catch (err) {
+          if (err.code === 'INGEST_CANCELLED') {
+            cancelled = true
+            item.status = 'cancelled'
+            item.phase = '已取消'
+            break
+          }
+          item.status = 'failed'
+          item.error = err.message
+          item.phase = '失败'
+        }
+        refreshCounts(job)
+        this.save(job)
+      }
+      for (const item of job.items) {
+        if (item.status === 'queued') {
+          item.status = 'cancelled'
+          item.phase = '已取消'
+        }
+        if (item.status === 'running' && cancelled) {
+          item.status = 'cancelled'
+          item.phase = '已取消'
+        }
+      }
+      refreshCounts(job)
+      if (cancelled) {
+        job.status = 'cancelled'
+      } else {
+        job.status = job.failed > 0 ? 'completed_with_errors' : 'completed'
+        if (job.done > 0 && this.shouldAutoRender()) {
+          try {
+            const { afterIngest } = await import('./hooks.js')
+            await afterIngest(new Wiki(this.vaultRoot), { status: 'ok' })
+            job.rendered = true
+          } catch (err) {
+            job.renderError = err.message
+          }
+        }
+      }
+    } catch (err) {
+      job.status = 'failed'
+      job.error = err.message
+    } finally {
+      this.save(job)
+    }
+  }
+
+  cancel(id) {
+    const job = this.get(id)
+    if (!job) throw new Error('任务不存在')
+    if (job.status === 'running' || job.status === 'queued') {
+      job.cancelRequested = true
+      job.status = job.status === 'running' ? 'cancelling' : 'cancelled'
+      for (const item of job.items) {
+        if (item.status === 'queued') {
+          item.status = 'cancelled'
+          item.phase = '已取消'
+        }
+      }
+    } else {
+      throw new Error('任务已经结束，不能取消：' + job.status)
+    }
+    this.save(job)
+    return job
+  }
+
+  /** 重试失败项：只为 failed 的源新建一个批次。 */
+  retry(id) {
+    const job = this.get(id)
+    if (!job) throw new Error('任务不存在')
+    const sources = job.items.filter((i) => i.status === 'failed').map((i) => i.source)
+    if (!sources.length) throw new Error('这个任务没有失败项')
+    return this.start(sources, { sessionId: job.sessionId, provider: job.provider, model: job.model })
+  }
+
+  /** 续跑中断/取消/部分失败的批次：未完成项重新排队，已完成项不动。 */
+  resume(id) {
+    const job = this.get(id)
+    if (!job) throw new Error('任务不存在')
+    if (job.status === 'running' || job.status === 'queued') throw new Error('任务正在运行或排队中')
+    let requeued = 0
+    for (const item of job.items) {
+      if (['interrupted', 'failed', 'cancelled', 'queued'].includes(item.status)) {
+        item.status = 'queued'
+        item.percent = 0
+        item.phase = '排队中'
+        item.error = null
+        requeued++
+      }
+    }
+    if (!requeued) throw new Error('没有未完成的项可以续跑')
+    job.cancelRequested = false
+    refreshCounts(job)
+    job.failed = 0
+    job.status = 'queued'
+    this.save(job)
+    this.schedule(job)
+    return job
+  }
+
+  clearFinished() {
+    for (const job of this.list()) {
+      if (['completed', 'completed_with_errors', 'cancelled', 'interrupted', 'failed'].includes(job.status)) {
+        try { fs.unlinkSync(path.join(this.dir, `${job.id}.json`)) } catch { /* ignore */ }
+      }
+    }
+    return this.list()
+  }
+}
+
+function readJson(file) {
+  try {
+    if (!fs.existsSync(file)) return null
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch { return null }
+}
+
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(value, null, 2), 'utf8')
+}

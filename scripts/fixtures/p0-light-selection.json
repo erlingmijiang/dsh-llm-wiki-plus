@@ -1,0 +1,22 @@
+[
+  { "domain": "Agent", "path": "【Agent】智能体/AI Agent（智能体）.md" },
+  { "domain": "Agent", "path": "【Agent】智能体/Agent skills.md" },
+  { "domain": "Agent", "path": "【Agent】智能体/Agent Harness.md" },
+  { "domain": "Agent", "path": "【Agent】智能体/多智能体架构对比：Subagent vs Agent Team vs Agent Swarm.md" },
+  { "domain": "Agent", "path": "【Agent】智能体/智能体技术的历史演进.md" },
+  { "domain": "RAG", "path": "【RAG】知识库/BM25.md" },
+  { "domain": "RAG", "path": "【RAG】知识库/RRF 融合.md" },
+  { "domain": "RAG", "path": "【RAG】知识库/GraphRAG（基于知识图谱的 RAG 技术）.md" },
+  { "domain": "RAG", "path": "【RAG】知识库/PageIndex （一种非向量化的RAG技术）.md" },
+  { "domain": "RAG", "path": "【RAG】知识库/混合检索.md" },
+  { "domain": "Concept", "path": "【名词解析】重要技术、概念与解释/世界模型.md" },
+  { "domain": "Concept", "path": "【名词解析】重要技术、概念与解释/深度学习模型架构 Transformer 概述.md" },
+  { "domain": "Concept", "path": "【名词解析】重要技术、概念与解释/KV Cache 原理讲解.md" },
+  { "domain": "Concept", "path": "【名词解析】重要技术、概念与解释/本体论（Ontology）.md" },
+  { "domain": "Concept", "path": "【名词解析】重要技术、概念与解释/具身智能.md" },
+  { "domain": "Prompt", "path": "【提示词】与上下文管理/Prompt Caching.md" },
+  { "domain": "Prompt", "path": "【提示词】与上下文管理/上下文压缩（Compaction）.md" },
+  { "domain": "Prompt", "path": "【提示词】与上下文管理/上下文工程（Context Engineering）.md" },
+  { "domain": "Prompt", "path": "【提示词】与上下文管理/Prompt框架.md" },
+  { "domain": "Prompt", "path": "【提示词】与上下文管理/提示词工程基本思想.md" }
+]
