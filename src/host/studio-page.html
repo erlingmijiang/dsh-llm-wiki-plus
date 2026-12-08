@@ -35,6 +35,175 @@
 .unknown-actions{margin-left:auto;display:flex;gap:9px;flex-wrap:wrap;align-items:center}.unknown-actions .btn{margin-left:0}.unknown-card{padding:12px 0;border-bottom:1px solid var(--line)}.unknown-card:last-child{border-bottom:0}.unknown-card-head{display:flex;gap:9px;align-items:flex-start;flex-wrap:wrap}.unknown-card-head .t{flex:1;min-width:220px;font-weight:650}.unknown-card .settings-actions{margin-top:10px;flex-wrap:wrap}.unknown-meta{display:flex;gap:7px 14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:7px}.unknown-coverage{display:grid;gap:4px;margin-top:9px;font-size:12.5px}.unknown-coverage .covered{color:var(--good)}.unknown-coverage .partial{color:var(--warn)}.unknown-coverage .missing{color:var(--bad)}.unknown-safety{white-space:pre-wrap}.unknown-scan-time{font-size:12px;color:var(--muted);margin-left:auto}.unknown-card.resolved{opacity:.76}.unknown-card.failed .t{color:var(--bad)}
 @media(max-width:720px){.app{display:block}.side{position:static;height:auto;padding:14px}.brand{padding-bottom:12px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap}.sidefoot{display:none}.main{padding:20px 14px}.top{flex-direction:column}.actions{margin-left:0}.grid{grid-template-columns:1fr 1fr}.unknown-actions{margin-left:0}.unknown-scan-time{margin-left:0}}
 </style>
+<style id="studio-taste">
+/* —— Studio visual system: warm paper, ink, botanical green —— */
+:root{
+  --bg:#f3efe6;--panel:#fffdf8;--ink:#1d2923;--muted:#6d786f;--line:#ddd5c7;
+  --accent:#0f5b49;--accent2:#b56532;--good:#2f7d5a;--warn:#b7791f;--bad:#b23b32;
+  --shadow:0 18px 50px rgba(29,41,35,.08);--shadow-sm:0 8px 26px rgba(29,41,35,.06);
+  --serif:"Iowan Old Style","Palatino Linotype","Noto Serif SC","Songti SC",Georgia,serif;
+  --sans:"Inter","Segoe UI","Microsoft YaHei",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+html{background:var(--bg)}
+body{background:
+  radial-gradient(1100px 600px at 86% -8%,rgba(181,101,50,.10),transparent 60%),
+  radial-gradient(900px 500px at 6% 10%,rgba(15,91,73,.07),transparent 62%),
+  var(--bg);
+  color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.app{grid-template-columns:248px minmax(0,1fr)}
+.side{background:#14241e;color:#f4efe5;padding:28px 18px;border-right:1px solid rgba(255,255,255,.06)}
+.brand{padding:0 8px 30px;gap:12px}
+.brand .logo{width:38px;height:38px;border-radius:12px;background:#f4efe5;color:#0f5b49;font-size:22px;border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 22px rgba(0,0,0,.18)}
+.brand strong{font-family:var(--serif);font-size:17px;letter-spacing:.01em}
+.brand small{color:#9db0a5;letter-spacing:.18em;font-size:10px}
+.nav{gap:4px}
+.nav button{position:relative;border-radius:9px;padding:11px 13px 11px 16px;color:#b9c8be;font-size:13.5px;letter-spacing:.015em;transition:background .18s,color .18s,padding .18s}
+.nav button::before{content:"";position:absolute;left:6px;top:50%;width:3px;height:0;border-radius:9px;background:#dfa36e;transform:translateY(-50%);transition:height .18s}
+.nav button:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav button.active{background:#20372d;color:#fff;padding-left:18px}
+.nav button.active::before{height:20px}
+.sidefoot{border-top:1px solid rgba(255,255,255,.10);color:#93a89b;line-height:1.7}
+.sidefoot b{color:#e9ddca}
+.main{padding:34px clamp(24px,4.2vw,58px) 64px;max-width:1440px;width:100%;margin:0 auto}
+.top{margin-bottom:28px;align-items:flex-end}
+.top h1{font-family:var(--serif);font-size:33px;letter-spacing:-.02em;margin-bottom:6px}
+.top p{font-size:13px;letter-spacing:.01em;color:var(--muted)}
+.btn{background:#fffdf8;border-color:var(--line);border-radius:10px;padding:9px 14px;font-size:13px;font-weight:600;transition:transform .16s,box-shadow .16s,border-color .16s,background .16s;box-shadow:0 1px 0 rgba(29,41,35,.03)}
+.btn:hover{transform:translateY(-1px);border-color:#b9c8bd;box-shadow:var(--shadow-sm)}
+.btn:active{transform:translateY(0)}
+.btn.primary{background:linear-gradient(135deg,#0f5b49,#13735d);color:#fff;border:0;box-shadow:0 8px 20px rgba(15,91,73,.18)}
+.btn.primary:hover{box-shadow:0 12px 26px rgba(15,91,73,.24)}
+.btn.primary:disabled,.btn.primary[disabled]{background:#d8d4ca!important;color:#8b918b!important;border:1px solid #d8d4ca!important;box-shadow:none!important;cursor:not-allowed;transform:none!important;opacity:1!important}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-sm);padding:20px}
+.section{margin-top:30px}
+.section h2,.card h2{font-family:var(--serif);font-weight:600;letter-spacing:-.01em}
+.section h2{font-size:22px;margin-bottom:5px}
+.sub{font-size:12.5px;line-height:1.7;color:var(--muted)}
+.hero{background:linear-gradient(135deg,#fbf8f1,#ebe4d6);border:1px solid #d9cebb;border-radius:18px;box-shadow:none;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border:1px solid rgba(15,91,73,.16);border-radius:50%;box-shadow:0 0 0 26px rgba(15,91,73,.035),0 0 0 54px rgba(15,91,73,.02);pointer-events:none}
+.hero h2{font-family:var(--serif);font-size:25px;letter-spacing:-.02em}
+.grid{gap:16px}
+.stat{border-radius:16px;padding:18px 19px;background:linear-gradient(180deg,#fffdf8,#fbf8f1)}
+.stat .label{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#7a857c}
+.stat .value{font-family:var(--serif);font-size:37px;line-height:1.1;margin:8px 0 4px;letter-spacing:-.03em}
+.stat .hint{font-size:11.5px}
+.vault-card{border-left:4px solid var(--accent);padding:22px 24px}
+.vault-head{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.vault-head h2{font-size:24px;margin:0 0 3px}
+.vault-path{font-family:var(--mono);font-size:11.5px;color:#69746c;word-break:break-all;margin-top:2px}
+.vault-badge{margin-left:auto;display:inline-flex;align-items:center;gap:7px;border:1px solid #c9d8ce;background:#edf5ef;color:#0f5b49;border-radius:99px;padding:5px 10px;font-size:11.5px;white-space:nowrap}
+.vault-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:#2f7d5a}
+.vault-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.vault-manage{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.vault-manage summary{cursor:pointer;color:#556259;font-size:12.5px;font-weight:600;list-style:none;display:flex;align-items:center;gap:7px}
+.vault-manage summary::-webkit-details-marker{display:none}
+.vault-manage summary::before{content:"＋";color:var(--accent);font-weight:700}
+.vault-manage[open] summary::before{content:"−"}
+.vault-manage .candidate{border-radius:9px;margin:5px 0}
+.vault-manage .candidate:hover{background:#f6f2e9}
+h1,h2,h3,.stat .value,.brand strong{font-family:var(--serif)}
+.badge{background:#e9f3ed;color:#1f6c53;border:1px solid #cfe1d5;font-weight:600}
+.badge.reflection{background:#fbf0e4;color:#9a5b25;border-color:#ecd6bd}
+.badge.literature{background:#eef4e9;color:#4d6b36;border-color:#d8e5cd}
+.badge.technical{background:#f2f0ea;color:#68736a;border-color:#dfdbd0}
+.badge.excluded{background:#f4f1eb;color:#8a8b82;border-color:#e3ded2}
+.note-filter,.review-tabs button{background:#fbf8f1;border-color:var(--line);color:#69756c}
+.review-tabs button.active{background:#e8f1eb;border-color:#bcd6c5;color:#0f5b49}
+.review-item{border-radius:12px;border-color:var(--line);background:#fffdf8}
+.review-item:hover{border-color:#c8d5ca;box-shadow:0 8px 24px rgba(29,41,35,.06)}
+.ri-row .k{color:#0f5b49}
+.ri-row.why .k{color:#a35b29}.ri-row.how .k{color:#2f7d5a}
+.settings-current{background:#f7f3ea;border:1px solid #e7dfd0;color:#59655c}
+.settings-intro{border-left:3px solid #b56532}
+.settings-intro h2{font-size:22px;margin:0 0 6px}
+.settings-autosave{display:inline-flex;align-items:center;gap:7px;color:#3f735b;font-size:12px}
+.settings-autosave::before{content:"";width:6px;height:6px;border-radius:50%;background:#2f7d5a;box-shadow:0 0 0 4px rgba(47,125,90,.10)}
+.setting-row label{font-size:13px;letter-spacing:.01em}
+.input,.select,.setting-row input[type=number],.setting-row select{background:#fffefb;border-color:#d8d1c4;border-radius:9px;transition:border-color .16s,box-shadow .16s}
+.input:focus,.select:focus,.setting-row input:focus,.setting-row select:focus{outline:none;border-color:#7ba994;box-shadow:0 0 0 3px rgba(15,91,73,.10)}
+.table-wrap{border-color:var(--line);background:#fffdf8}
+th{background:#f7f3ea;color:#78847b;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+td{border-color:#eee8dc}
+.empty{border:1px dashed #d8d0c2;border-radius:12px;background:#fbf8f1;color:#7d877e;padding:34px 20px;font-size:13px}
+.notice{border-radius:11px;background:#fbf3df;border-color:#e7d3a9;color:#7d5a1f}
+.notice.error{background:#fbeeec;border-color:#e9cbc7;color:#9d372f}
+.notice.info{background:#eef5f1;border-color:#cfe0d6;color:#376b54}
+.toast{background:#1b2b24;box-shadow:0 16px 40px rgba(20,36,30,.24);border:1px solid rgba(255,255,255,.08);border-radius:11px}
+.toast.ok{background:#0f5b49}.toast.err{background:#9d372f}.toast.info{background:#3c5b4f}
+.candidate .path{font-family:var(--mono);font-size:11.5px}
+.candidate .badge{font-family:var(--sans)}
+.toast-wrap{right:24px;bottom:24px}
+/* Help handbook */
+.guide-hero{background:#14241e;color:#f4efe5;border-radius:20px;padding:38px clamp(24px,4vw,54px);position:relative;overflow:hidden;box-shadow:0 22px 60px rgba(20,36,30,.16)}
+.guide-hero::after{content:"";position:absolute;right:-50px;bottom:-100px;width:340px;height:340px;border:1px solid rgba(244,239,229,.14);border-radius:50%;box-shadow:0 0 0 34px rgba(244,239,229,.035),0 0 0 70px rgba(244,239,229,.02)}
+.guide-hero .eyebrow{color:#d8a777}
+.guide-hero h2{font-family:var(--serif);font-size:clamp(34px,5vw,55px);line-height:1.04;letter-spacing:-.04em;margin:8px 0 13px;max-width:780px}
+.guide-lead{max-width:780px;color:#cfdbd3;font-size:14.5px;line-height:1.9}
+.guide-lead b{color:#fff}
+.guide-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:26px;position:relative;z-index:1}
+.guide-facts div{border-top:1px solid rgba(244,239,229,.18);padding-top:10px;display:grid;gap:3px}
+.guide-facts b{font-family:var(--mono);font-size:11.5px;color:#e5c39b;letter-spacing:.06em}
+.guide-facts span{font-size:11.5px;color:#a9bdb0}
+.guide-shell{display:grid;grid-template-columns:210px minmax(0,1fr);gap:28px;margin-top:30px;align-items:start}
+.guide-toc{position:sticky;top:24px;background:#fbf8f1;border:1px solid var(--line);border-radius:14px;padding:17px 15px;display:grid;gap:6px}
+.guide-toc .eyebrow{margin:0 0 5px}
+.guide-toc a{color:#58665c;text-decoration:none;font-size:12px;padding:6px 7px;border-radius:7px}
+.guide-toc a:hover{background:#eee8db;color:#0f5b49}
+.guide-body{min-width:0}
+.guide-section{background:#fffdf8;border:1px solid var(--line);border-radius:16px;padding:26px 28px;margin-bottom:16px;box-shadow:var(--shadow-sm)}
+.guide-section h3{font-family:var(--serif);font-size:29px;letter-spacing:-.02em;margin:3px 0 12px}
+.guide-section p{font-size:13.5px;line-height:1.9;color:#3f4a43}
+.guide-section p b{color:#17241d}
+.eyebrow{font-size:10px;letter-spacing:.19em;text-transform:uppercase;color:#a16535;font-weight:700;margin:0 0 6px}
+.guide-grid{display:grid;gap:11px;margin:15px 0}
+.guide-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.guide-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.guide-mini{border:1px solid #e4ddd0;border-radius:11px;padding:13px 14px;background:#fcf9f2}
+.guide-mini span{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;color:#a16535;text-transform:uppercase;margin-bottom:4px}
+.guide-mini b{display:block;font-size:13px;color:#1d2923;margin-bottom:4px}
+.guide-mini p{font-size:12px;line-height:1.75;margin:0;color:#66736a}
+.guide-mini.accent{background:#eef5ef;border-color:#cfe0d5}
+.guide-callout{margin:16px 0;padding:14px 16px;border-left:3px solid #0f5b49;background:#f0f5f1;border-radius:0 10px 10px 0;font-size:12.8px;line-height:1.8;color:#3d5c4d}
+.guide-callout.warn{border-left-color:#b56532;background:#fbf3e8;color:#7b552f}
+.guide-table{border:1px solid #e4ddd0;border-radius:12px;overflow:hidden;margin:15px 0;background:#fffefb}
+.guide-row{display:grid;grid-template-columns:1.15fr .9fr .95fr 2fr;border-bottom:1px solid #eee8dc}
+.guide-row:last-child{border-bottom:0}
+.guide-row span{padding:10px 12px;font-size:12px;line-height:1.65;border-right:1px solid #f0eadf}
+.guide-row span:last-child{border-right:0}
+.guide-row.head span{background:#f7f2e8;color:#79857c;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.guide-table.compact .guide-row{grid-template-columns:1fr 2fr}
+code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;padding:1px 5px;border-radius:4px}
+.guide-diagram{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0;padding:16px;border-radius:12px;background:#f7f3ea;border:1px solid #e6ddcd}
+.guide-diagram .node{border:1px solid #bfd4c6;background:#fffdf8;color:#0f5b49;border-radius:9px;padding:9px 13px;font-family:var(--mono);font-size:11.5px;display:grid;gap:2px}
+.guide-diagram .node span{font-family:var(--sans);color:#7b877e;font-size:10px}
+.guide-diagram .arrow{font-family:var(--mono);font-size:11px;color:#a16535}
+.guide-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin:16px 0}
+.guide-steps div{border:1px solid #e4ddd0;border-radius:10px;padding:12px 13px;background:#fcf9f2}
+.guide-steps b{display:block;font-family:var(--mono);font-size:11px;color:#0f5b49;margin-bottom:5px}
+.guide-steps p{font-size:12px;line-height:1.7;margin:0;color:#69756c}
+.guide-list{padding-left:20px;color:#3f4a43;font-size:13px;line-height:1.9}
+.guide-list li{margin:6px 0}
+.guide-faq details{border-top:1px solid #e9e2d5;padding:11px 0}
+.guide-faq details:first-child{border-top:0}
+.guide-faq summary{cursor:pointer;font-size:13px;font-weight:650;color:#26352d}
+.guide-faq p{margin:7px 0 0;font-size:12.5px;color:#68756c;line-height:1.8}
+.guide-glossary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin-top:12px}
+.guide-glossary div{display:grid;grid-template-columns:92px 1fr;gap:8px;padding:7px 0;border-bottom:1px dashed #e9e2d5}
+.guide-glossary b{font-size:12px;color:#1d2923}
+.guide-glossary span{font-size:12px;color:#6b776e;line-height:1.65}
+.guide-note{font-size:12px!important;color:#77837a!important;background:#fbf8f1;border:1px solid #eee7da;border-radius:9px;padding:10px 12px}
+.candidate:hover{background:#f7f3ea}
+.origin-note{background:#fbf0e4;color:#9a5b25}
+.origin-source{background:#e9f3ed;color:#1f6c53}
+.ri-pop{border-color:#c9d8ce}
+.ri-pop h5{color:#0f5b49}
+.ri-status.pending{background:#e9f3ed;color:#1f6c53}
+.step .num{background:#e9f3ed;color:#0f5b49}
+.job-progress{background:#eee8dc}
+@media(max-width:1100px){.guide-shell{grid-template-columns:1fr}.guide-toc{position:static;display:flex;overflow:auto;gap:3px;white-space:nowrap}.guide-toc .eyebrow{display:none}.guide-toc a{padding:6px 9px}.guide-grid.three,.guide-steps{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){.app{display:block}.side{position:static;height:auto}.main{padding:22px 14px 44px}.top{flex-direction:column;align-items:flex-start}.guide-facts{grid-template-columns:1fr 1fr}.guide-grid.two,.guide-grid.three,.guide-steps,.guide-glossary{grid-template-columns:1fr}.guide-row{grid-template-columns:1fr}.guide-row span:nth-child(3){display:none}.guide-section{padding:20px 17px}.vault-badge{margin-left:0}.stat .value{font-size:31px}}
+</style>
 </head>
 <body>
 <div class="app">
@@ -58,7 +227,7 @@
   <header class="top"><div><h1 id="title">知识库首页</h1><p id="subtitle">正在读取本机知识库…</p></div><div class="actions"><button class="btn" id="refresh">刷新</button><a class="btn primary" href="/__dsh-llm-wiki/graph" target="_blank" rel="noopener">打开知识图谱</a></div></header>
   <div id="error"></div>
   <section class="view active" id="view-home">
-    <div class="hero"><div><h2>从笔记到证据，不必再维护两套仓库</h2><p>这里查看知识、分类和同步状态。人类笔记留在 notes/，外部证据进入 sources/，wiki 页面由断言生成，机器记录保存在 .wiki/。</p></div><div class="actions"><button class="btn primary" data-go="ingest">开始摄入</button><button class="btn" data-go="help">第一次使用？</button></div></div>
+    <div class="card vault-card" id="vault-card"><div class="empty">正在读取当前知识库…</div></div>
     <div class="grid" id="stats"></div>
     <div class="section"><h2>需要留意</h2><p class="sub">只显示真正需要处理的状态，不用先理解本体或 JSONL。</p><div id="home-notices"></div></div>
     <div class="section card"><h2>最近扫描的分类</h2><p class="sub">分类只看 notes/ 第一层文件夹前缀，根目录临时笔记不会入库。</p><div id="home-classes"></div></div>
@@ -235,12 +404,185 @@
     <div class="section card"><div class="kh-head" style="margin-top:0"><h3>语义缺口</h3><span class="badge" id="unknown-semantic-count">0</span><span class="unknown-scan-time" id="unknown-scan-time">尚未进行语义扫描</span></div><p class="sub">语义扫描由模型发现「该写而没写」的主题，只产生研究线索，不直接写断言。</p><div class="kh-list" id="unknown-semantic" style="max-height:none"></div></div>
   </section>
   <section class="view" id="view-help">
-    <div class="guide">
-      <div class="card step"><span class="num">1</span><h3>把笔记放进分类目录</h3><p>【…】或 = … 开头是主笔记；(…) 是个人感悟；。… 是第三方文献；@ 和 . 开头会忽略。直接放根目录的文件视为草稿。</p></div>
-      <div class="card step"><span class="num">2</span><h3>让 Agent 补充受管块</h3><p>Agent 只修改自己拥有的块，不重写人类正文。你编辑过某个 Agent 块后，这个块自动转交给你，其他块仍由 Agent 维护。</p></div>
-      <div class="card step"><span class="num">3</span><h3>看当前知识，也能回看历史</h3><p>页面默认展示当前断言；被取代、驳回或退休的内容收进历史。断言过期只标记待复验，不会自动删除。</p></div>
+    <div class="guide-hero">
+      <p class="eyebrow">KNOWLEDGE HANDBOOK · 从会点到会用</p>
+      <h2>LLM Wiki 使用百科</h2>
+      <p class="guide-lead">这不是“又一个笔记软件”。它把笔记、外部材料和模型抽取出来的<b>断言</b>分开存放：原文保留人味，证据可以回溯，页面与图谱从可校验的知识里长出来。下面从零讲清它的世界观、目录、本体和日常用法。</p>
+      <div class="guide-facts">
+        <div><b>notes/</b><span>人写的原文</span></div>
+        <div><b>sources/</b><span>不可变证据</span></div>
+        <div><b>wiki/</b><span>可重建页面</span></div>
+        <div><b>.wiki/</b><span>机器真相账本</span></div>
+      </div>
     </div>
-    <div class="section card"><h2>四个目录分别做什么？</h2><p class="sub">notes 是人写的，sources 是收进来的，wiki 是算出来的，.wiki 是记下来的。</p><p>分类与知识页面只读；「设置」页可以修改插件配置。摄入可从 Studio、DSH 或 Agent 发起，审阅与本体提案继续经过人工批准。</p></div>
+    <div class="guide-shell">
+      <aside class="guide-toc">
+        <p class="eyebrow">目录</p>
+        <a href="#guide-why">01 它解决什么问题</a>
+        <a href="#guide-layers">02 四层目录</a>
+        <a href="#guide-claim">03 断言、证据与时间</a>
+        <a href="#guide-ontology">04 本体是什么</a>
+        <a href="#guide-flow">05 一条笔记的旅程</a>
+        <a href="#guide-rules">06 目录读取规则</a>
+        <a href="#guide-review">07 人工审阅与研究</a>
+        <a href="#guide-safety">08 隐私、备份与故障</a>
+        <a href="#guide-faq">09 常见问题</a>
+        <a href="#guide-glossary">10 术语表</a>
+      </aside>
+      <div class="guide-body">
+        <section id="guide-why" class="guide-section">
+          <p class="eyebrow">01 · WHY</p>
+          <h3>它解决什么问题</h3>
+          <p>普通笔记库擅长“存”，不擅长回答“我为什么相信这件事”。普通 RAG 擅长临时检索，却不会把一次回答沉淀成可复核的知识。LLM Wiki 的取舍是：<b>原文不动，知识分层，结论可追溯</b>。</p>
+          <div class="guide-grid three">
+            <div class="guide-mini"><span>笔记库</span><b>人能读</b><p>保留上下文、语气与个人判断，但难以自动校验。</p></div>
+            <div class="guide-mini"><span>RAG</span><b>临时答</b><p>每次重新找片段拼答案，知识不积累、不负责。</p></div>
+            <div class="guide-mini accent"><span>LLM Wiki</span><b>可追溯</b><p>每条知识都有来源、时间、类型与状态，可提案、可审阅、可退休。</p></div>
+          </div>
+          <div class="guide-callout">一句话：<b>notes 是你说过什么，sources 是你从哪看到的，claims 是你现在相信什么，wiki 是这些相信的画法。</b></div>
+        </section>
+
+        <section id="guide-layers" class="guide-section">
+          <p class="eyebrow">02 · LAYERS</p>
+          <h3>四层目录，四种责任</h3>
+          <div class="guide-table">
+            <div class="guide-row head"><span>目录</span><span>谁写</span><span>能不能删</span><span>作用</span></div>
+            <div class="guide-row"><span><code>notes/</code></span><span>你 / Agent 受管块</span><span>可以，但会留下索引</span><span>人类原文、日记、研究笔记；Obsidian 只挂这里。</span></div>
+            <div class="guide-row"><span><code>sources/</code></span><span>摄入器</span><span>按内容哈希留存</span><span>外部材料、报告、转换文本；不可变证据。</span></div>
+            <div class="guide-row"><span><code>wiki/</code></span><span>生成器</span><span>可以，随时重建</span><span>主题页、实体页、导航与技能导出；不是真相。</span></div>
+            <div class="guide-row"><span><code>.wiki/</code></span><span>机器</span><span>不要手删</span><span>断言 JSONL、实体、索引、审阅队列、变更账本、Profile。</span></div>
+          </div>
+          <p class="guide-note">判断一个文件属于哪里：<b>人写的放 notes，外部来的放 sources，能重算的放 wiki，机器账本放 .wiki。</b>不要为了“整齐”把四层混在一起。</p>
+        </section>
+
+        <section id="guide-claim" class="guide-section">
+          <p class="eyebrow">03 · TRUTH MODEL</p>
+          <h3>断言不是“事实”，是可复核的相信</h3>
+          <p>一条断言由主语、谓词、宾语组成，例如「V60 <code>uses</code> 滤纸」。真正重要的不是这句话本身，而是它旁边永远带着：</p>
+          <div class="guide-grid two">
+            <div class="guide-mini"><b>证据 ev</b><p>来自哪个文件、哪个字符区间、哪段引文、哪个版本哈希。没有证据的断言不能入库。</p></div>
+            <div class="guide-mini"><b>置信度 conf</b><p>模型对这条抽取的把握，不等于来源权威度，也不等于事实正确率。</p></div>
+            <div class="guide-mini"><b>来源类别 source_class</b><p>note / literature / reflection。它决定复验周期与冲突时的默认态度。</p></div>
+            <div class="guide-mini"><b>时间 t</b><p>有效起止、记录时间、最近复验、下次复验、退休时间。知识有寿命。</p></div>
+          </div>
+          <div class="guide-table compact">
+            <div class="guide-row head"><span>状态</span><span>含义</span></div>
+            <div class="guide-row"><span><b>asserted</b></span><span>当前成立，进入页面与检索。</span></div>
+            <div class="guide-row"><span><b>contested</b></span><span>存在冲突或分歧，保留但要标注。</span></div>
+            <div class="guide-row"><span><b>superseded</b></span><span>被更晚/更强的断言取代，进历史。</span></div>
+            <div class="guide-row"><span><b>refuted / retired</b></span><span>被驳倒或主动退休，不再作为当前知识。</span></div>
+          </div>
+          <div class="guide-callout warn">过期只标“待复验”，不会自动删除；冲突也不会自动“选一个赢家”。这是为了让你在审阅里看到分歧，而不是把分歧藏起来。</div>
+        </section>
+
+        <section id="guide-ontology" class="guide-section">
+          <p class="eyebrow">04 · ONTOLOGY</p>
+          <h3>本体：给知识画一张允许通行的地图</h3>
+          <p>本体不是哲学考试，它只回答三个工程问题：<b>这个领域里有什么东西、它们之间允许说什么关系、哪些说法互斥</b>。没有本体，模型会把“咖啡豆”塞进“器具”，把“作者”说成“原料”。</p>
+          <div class="guide-diagram">
+            <div class="node">CoffeeBean<span>咖啡豆</span></div>
+            <div class="arrow">uses →</div>
+            <div class="node">BrewMethod<span>冲煮方法</span></div>
+            <div class="arrow">produces →</div>
+            <div class="node">Flavor<span>风味</span></div>
+          </div>
+          <div class="guide-grid two">
+            <div class="guide-mini"><b>类 class</b><p>领域里的对象类型，可以有父类。例如 V60 属于 BrewMethod，也属于 Thing。</p></div>
+            <div class="guide-mini"><b>关系 property</b><p>连接两个类，并声明 domain / range。<code>uses</code> 的主语必须是一种冲煮方法或豆子，宾语不能是风味。</p></div>
+            <div class="guide-mini"><b>冲突策略</b><p><code>supersede</code> 表示同一主谓下不同宾语会进裁决；<code>coexist</code> 表示可以并存。</p></div>
+            <div class="guide-mini"><b>传递 / 对称 / 逆关系</b><p>可选的推理规则。例如 <code>depends_on</code> 传递，<code>related_to</code> 对称。没有声明就不推导。</p></div>
+          </div>
+          <div class="guide-callout">本体是闸门，不是装饰。摄入时模型必须使用已声明的类与谓词；越界的断言会被拒绝或进入提案。想加新类型，走「知识库设定」的强确认，而不是在页面里随手改。</div>
+        </section>
+
+        <section id="guide-flow" class="guide-section">
+          <p class="eyebrow">05 · PIPELINE</p>
+          <h3>一条笔记的旅程</h3>
+          <div class="guide-steps">
+            <div><b>01 收纳</b><p>放进 notes/ 或 sources/；目录规则决定它是否被读取、按什么来源类别对待。</p></div>
+            <div><b>02 切块</b><p>按标题与长度切段，保留全局字符坐标，后续引文才能精确回到原文。</p></div>
+            <div><b>03 抽取</b><p>模型按 Profile 的领域指令和本体抽取断言，必须带原文引文；解析失败会重试或明确报错。</p></div>
+            <div><b>04 校验</b><p>检查类/谓词是否存在、domain/range 是否匹配、实体是否噪声、引文是否能对齐。</p></div>
+            <div><b>05 落库</b><p>写断言 JSONL、实体、证据与变更账本；同事实复用，变化出复验/撤回提案。</p></div>
+            <div><b>06 生长</b><p>重建页面、图谱、导航、检索索引；研究问题从缺口里长出来。</p></div>
+          </div>
+          <p class="guide-note">摄入完成不等于“知识正确”。它只表示“这段话被编译成了可审阅的候选知识”。正确性仍要证据、时间和人的判断。</p>
+        </section>
+
+        <section id="guide-rules" class="guide-section">
+          <p class="eyebrow">06 · FOLDERS</p>
+          <h3>目录读取规则：先决定读不读，再谈抽什么</h3>
+          <p>规则只匹配 <code>notes/</code> 第一层目录。<code>*</code> 代表任意长度，<code>?</code> 代表一个字符；<code>**</code> 按 <code>*</code> 处理。每条规则可以覆盖：</p>
+          <div class="guide-table compact">
+            <div class="guide-row head"><span>字段</span><span>作用</span></div>
+            <div class="guide-row"><span><code>class</code></span><span>note / literature / reflection / technical / excluded。</span></div>
+            <div class="guide-row"><span><code>authority</code></span><span>来源权威度先验，写入分类与笔记索引。</span></div>
+            <div class="guide-row"><span><code>freshnessDays</code></span><span>这个目录的默认复验天数。</span></div>
+          </div>
+          <p>例如 <code>项目-* | note | 0.6 | 365</code>：项目目录按主笔记读，权威度 0.6，365 天复验。未命中的目录走 default；通用库默认是 <code>note</code>，不会再因为“没有中文前缀”被误排除。</p>
+          <p class="guide-note">权威度/复验天数当前是来源先验与索引元数据，不直接改变断言冲突裁决；冲突仍由本体谓词的 conflict 策略决定。</p>
+        </section>
+
+        <section id="guide-review" class="guide-section">
+          <p class="eyebrow">07 · HUMAN LOOP</p>
+          <h3>人工审阅、提案与研究</h3>
+          <div class="guide-grid two">
+            <div class="guide-mini"><b>为什么 Agent 不能直接接受</b><p>模型可以提议，但不能替你对知识负责。接受、驳回、延后、合并、修改本体，都必须由人点。</p></div>
+            <div class="guide-mini"><b>提案有类型</b><p>断言变更、冲突、实体合并、知识缺口、未纳管内容、本体变更。每类都带“是什么/为什么在这/建议怎么做”。</p></div>
+            <div class="guide-mini"><b>研究不是自动写库</b><p>研究产出先落 notes/inbox 与 sources，断言只入审阅队列；报告本身永远是不可信证据。</p></div>
+            <div class="guide-mini"><b>未知网</b><p>把结构缺口、语义缺口、研究任务和断言覆盖连成地图。归档 ≠ 解决，人工接受后覆盖才重算。</p></div>
+          </div>
+          <div class="guide-callout">最稳的日常节奏：<b>先摄入 → 看零断言/告警 → 审阅 → 重建页面 → 再研究缺口</b>。不要在没有证据时让模型“先写一段”。</div>
+        </section>
+
+        <section id="guide-safety" class="guide-section">
+          <p class="eyebrow">08 · SAFETY</p>
+          <h3>隐私、备份与故障</h3>
+          <ul class="guide-list">
+            <li><b>默认本地：</b>Markdown + JSONL，不起数据库服务；模型调用只发必要片段。</li>
+            <li><b>笔记只存一份：</b>notes 不被复制成第二份 sources；外部材料才进 sources 内容寻址目录。</li>
+            <li><b>可重建物：</b>wiki/、索引、导航、技能导出都能重建；不要把它们当唯一真相。</li>
+            <li><b>备份：</b>至少备份 notes/、sources/、.wiki/；只备份 wiki/ 等于备份了可重算的展示层。</li>
+            <li><b>0 条断言：</b>先看任务诊断（解析失败/闸门拒绝/模型无正文），不要重复点“同步”当解决。</li>
+            <li><b>乱码/旧库：</b>先核对源文件编码与路径，再跑索引修复；不要手改 .wiki 账本。</li>
+          </ul>
+        </section>
+
+        <section id="guide-faq" class="guide-section">
+          <p class="eyebrow">09 · FAQ</p>
+          <h3>常见问题</h3>
+          <div class="guide-faq">
+            <details><summary>它和 Obsidian 是什么关系？</summary><p>Obsidian 管 notes/ 的写作与双链；LLM Wiki 管编译、证据、断言、页面与图谱。可以把 Obsidian 指向 notes/，但不要让两个工具同时重写同一段正文。</p></details>
+            <details><summary>为什么不能直接改 wiki 页面？</summary><p>wiki/ 是派生物，下一次重建会覆盖。要改知识，改证据或走断言提案；要改展示，改渲染规则。</p></details>
+            <details><summary>为什么模型抽出来 0 条？</summary><p>常见原因：模型只出推理没有正文、引文无法对齐、类/谓词不在本体、目录被排除、模型输出格式坏。先看任务诊断，不要直接放宽本体。</p></details>
+            <details><summary>权威度高是不是就一定对？</summary><p>不是。authority 是来源先验，conf 是模型置信度，二者都不能替代证据和人工判断。</p></details>
+            <details><summary>为什么本体不能随手改？</summary><p>改类/关系会让既有断言落到错误类型，甚至无法再摄入。所以已有库的修改要经过警告、差异、手敲确认句。</p></details>
+            <details><summary>可以只用 Agent 吗？</summary><p>可以发起摄入、研究、检索和提案；但接受知识、改本体、合并实体仍必须人工确认。</p></details>
+            <details><summary>为什么页面和图谱有时不一致？</summary><p>它们是不同派生物，可能处于不同重建时刻。先重建索引/页面/导航，再比较。</p></details>
+            <details><summary>删除笔记会删断言吗？</summary><p>不会直接删。索引标 detached，独立支撑的断言会出撤回提案，仍要人工处理。</p></details>
+            <details><summary>能不能把外部网页直接当事实？</summary><p>不能。外部内容一律 untrusted，先进 sources，再抽断言、进审阅。</p></details>
+            <details><summary>怎么开始一个全新领域？</summary><p>新建库 → 首次初始化 Profile → 用 6–8 篇真实材料试抽取 → 看差异 → 再批量摄入。</p></details>
+          </div>
+        </section>
+
+        <section id="guide-glossary" class="guide-section">
+          <p class="eyebrow">10 · GLOSSARY</p>
+          <h3>术语表</h3>
+          <div class="guide-glossary">
+            <div><b>断言 claim</b><span>一条可校验的主谓宾知识，不是整段文章。</span></div>
+            <div><b>证据 evidence</b><span>文件、定位、引文、版本哈希；断言的地基。</span></div>
+            <div><b>本体 ontology</b><span>类与关系的允许集合，摄入的闸门。</span></div>
+            <div><b>Profile</b><span>一个库的领域设定：目的、分类、本体、抽取指令。</span></div>
+            <div><b>受管块</b><span>Agent 可维护的正文片段；人改过就转交给人。</span></div>
+            <div><b>changeset</b><span>一次写入的变更记录，可回放、可撤销。</span></div>
+            <div><b>as-of</b><span>按某个时间点重建当时相信什么。</span></div>
+            <div><b>LENS 旁路</b><span>只读检索未摄入原文，给研究提供线索，不冒充真相。</span></div>
+            <div><b>未知网</b><span>问题、缺口、任务、断言覆盖之间的关系地图。</span></div>
+            <div><b>复验</b><span>到期后确认证据仍成立；不是自动改写内容。</span></div>
+          </div>
+        </section>
+      </div>
+    </div>
   </section>
   <section class="view" id="view-manage">
     <div class="hero"><div><h2>人工审阅与本体管理</h2><p>断言取代/撤回、本体变更必须在这里由人接受或批准后才生效；Agent 只能提案。审阅队列与本体提案集中在此处理。</p></div><button class="btn" id="manage-refresh">刷新</button></div>
@@ -257,24 +599,22 @@
   </section>
   <section class="view" id="view-settings">
     <div id="settings-error"></div>
-    <div class="card" id="vault-card" style="margin-top:0"></div>
+    <div class="card settings-intro"><h2>设置</h2><p>改动会自动保存，不再需要滚到底部找保存按钮。设置保存在本机插件配置中，对所有知识库生效；模型变更只影响之后发起的摄入。</p><div class="settings-actions"><button class="btn" id="settings-reload">恢复已保存值</button><span class="settings-autosave" id="settings-autosave">自动保存已开启</span></div><div class="settings-status" id="settings-status" role="status"></div></div>
     <div class="card" id="cred-card" style="margin-top:14px"><h2 style="margin:0 0 4px;font-size:16px">外部检索与深研 Key</h2><p class="sub">优先存 DSH credentials；Host 未暴露该服务时回退到本机 0600 密钥文件（不写插件配置、不回显明文）；留空保存即清除。SearXNG 填实例 URL，其余填 API Key。</p><div id="cred-list"></div></div>
     <div class="settings-grid" id="settings-panel" style="margin-top:14px"><div class="card">正在准备设置…</div></div>
-    <div class="settings-actions"><button class="btn primary" id="settings-save">保存设置</button><button class="btn" id="settings-reload">恢复已保存值</button></div>
-    <div class="settings-status" id="settings-status" role="status"></div>
     <div class="settings-current">设置保存在本机插件配置中，对所有知识库生效。模型变更只影响之后发起的摄入，不会中断正在运行的任务。</div>
   </section>
 </main>
 </div>
 <script>
 const PROFILE_EDIT_CONFIRM_PHRASE = '我已知且确认修改本体规则所可能导致的潜在影响和风险'
-const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
+const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false,autoBound:false,autoTimer:null,pending:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
 const $=id=>document.getElementById(id)
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild);return n}
 const titles={home:['知识库首页','笔记、证据与当前状态'],ingest:['开始摄入','选择文件、模型并跟踪后台队列'],notes:['笔记与分类','按第一层文件夹前缀识别，不按文件名猜测'],health:['同步健康','知道哪里落后，避免版本悄悄分叉'],nav:['主题导航','主题树、技能包与压缩提案——都是可重建派生物'],research:['深入研究','DSH 自带检索优先，外部引擎按 key 降级；深研报告只作不可信证据'],profile:['知识库设定','用向导定义领域、知识对象、关系和抽取规则'],unknown:['知识空缺','从未知问题到研究、审阅与证据覆盖的可追踪地图'],help:['新手引导','先会用，再逐步了解断言与本体'],manage:['人工审阅','人工审批审阅队列与本体提案'],settings:['设置','更换摄入模型，并管理检索、图谱与队列']}
 const requestedView=new URLSearchParams(location.search).get('view');if(titles[requestedView])state.view=requestedView
-function show(view){if(view!=='unknown')stopUnknownPoll();state.view=view;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('title').textContent=titles[view][0];$('subtitle').textContent=titles[view][1];if(view==='settings'){loadSettings();loadCredentials()};if(view==='ingest')loadIntake();if(view==='profile')loadProfile();if(view==='notes')loadNotesRules();if(view==='manage')loadManage();if(view==='nav')loadNav();if(view==='health')loadEvolution();if(view==='research')loadResearch();if(view==='unknown'){loadUnknown();loadUnknownExpansion()}}
+function show(view){if(view!=='unknown')stopUnknownPoll();state.view=view;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('title').textContent=titles[view][0];$('subtitle').textContent=titles[view][1];if(view==='settings'){loadSettings();loadCredentials()};if(view==='ingest')loadIntake();if(view==='home')renderVault();if(view==='profile')loadProfile();if(view==='notes')loadNotesRules();if(view==='manage')loadManage();if(view==='nav')loadNav();if(view==='health')loadEvolution();if(view==='research')loadResearch();if(view==='unknown'){loadUnknown();loadUnknownExpansion()}}
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)))
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)))
 $('refresh').addEventListener('click',load)
@@ -672,13 +1012,16 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     counts: { pending: 0, deferred: 0, resolved: 0 },
     multi: false, selected: new Set(),
     insightRequested: new Set(), insightTimer: null, insightTick: 0, insightStats: null,
-    renderedTab: null, renderedCount: 0, renderedMulti: null,
+    renderedTab: null, renderedCount: 0, renderedMulti: null, renderedEmpty: false,
   }
 
-  // toast 即时反馈
+  // toast 即时反馈；同文案不叠加
   function toast(msg, kind) {
     var wrap = document.querySelector('.toast-wrap')
     if (!wrap) { wrap = node('div', 'toast-wrap'); document.body.append(wrap) }
+    for (const current of wrap.querySelectorAll('.toast')) {
+      if (current.textContent === msg) return
+    }
     var t = node('div', 'toast ' + (kind || ''), msg)
     wrap.append(t)
     setTimeout(function () { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(function () { t.remove() }, 320) }, 3200)
@@ -1899,14 +2242,16 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     })
     var page = m.pages[m.tab]
     const rl = $('review-list')
-    // 切页签 / 切换多选模式 / 重载时整表重绘；追加下一页时只 append 新卡片（保住滚动位置）。
-    if (m.renderedTab !== m.tab || m.renderedMulti !== m.multi || m.renderedCount > page.items.length) {
+    const empty = !page.items.length
+    // 切页签 / 切换多选模式 / 空态变化 / 重载时整表重绘；追加下一页只 append 新卡片。
+    if (m.renderedTab !== m.tab || m.renderedMulti !== m.multi || m.renderedEmpty !== empty || m.renderedCount > page.items.length) {
       clear(rl)
       m.renderedTab = m.tab
       m.renderedCount = 0
       m.renderedMulti = m.multi
+      m.renderedEmpty = empty
     }
-    if (!page.items.length) {
+    if (empty && !rl.querySelector('.empty')) {
       rl.append(node('div', 'empty', m.tab === 'pending' ? '队列已清空' : m.tab === 'deferred' ? '没有延后项' : '还没有处理历史'))
     }
     for (var i = m.renderedCount; i < page.items.length; i++) rl.append(renderReviewCard(page.items[i], m.tab, m.multi))
@@ -2467,39 +2812,73 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     if ($('profile-model').value) localStorage.setItem('llm-wiki-profile-model', $('profile-model').value)
   })
 
-  // ── 设置页：知识库管理 ──
+  // ── 首页：当前知识库与切换 ──
   async function renderVault() {
     const box = clear($('vault-card'))
-    const h = node('h2', '', '知识库'); h.style.cssText = 'margin:0 0 4px;font-size:16px'; box.append(h)
+    box.classList.add('vault-card')
+    box.append(node('div', 'empty', '正在读取当前知识库…'))
     const cfgR = await dshApi('getConfig', {})
-    if (!cfgR.ok) { box.append(node('div', 'muted', cfgR.error || '读取失败')); return }
+    if (!cfgR.ok) { clear(box).append(node('div', 'notice error', cfgR.error || '读取失败')); return }
     const cfg = cfgR.result
-    box.append(node('div', 'muted', '当前库：' + (cfg.activeVault || '未指定')))
-    const list = node('div'); list.style.marginTop = '10px'
+    const active = (cfg.vaults || []).find((v) => v.path === cfg.activeVault)
+    const activeName = active?.name || (cfg.activeVault ? cfg.activeVault.split(/[\\/]/).pop() : '尚未选择知识库')
+    clear(box)
+    const head = node('div', 'vault-head')
+    const title = node('div')
+    title.append(node('h2', '', '当前知识库'))
+    title.append(node('div', 'vault-path', cfg.activeVault || '还没有活动库；从下方新建或选择'))
+    head.append(title, node('span', 'vault-badge', active ? '已连接' : '未连接'))
+    box.append(head)
+    box.append(node('p', 'sub', '这里是你的工作起点：查看当前库、切换库，或直接开始摄入。知识库目录与 Profile 决定所有后续解析。'))
+    const actions = node('div', 'vault-actions')
+    const ingest = node('button', 'btn primary', '开始摄入')
+    ingest.addEventListener('click', () => show('ingest'))
+    const guide = node('button', 'btn', '打开使用百科')
+    guide.addEventListener('click', () => show('help'))
+    actions.append(ingest, guide)
+    box.append(actions)
+    const manage = node('details', 'vault-manage')
+    manage.append(node('summary', '', '切换或新建知识库'))
+    const list = node('div')
     ;(cfg.vaults || []).forEach(function (v) {
       const row = node('div', 'candidate'); row.style.cursor = 'default'
       row.append(node('span', 'path', (v.name || v.path) + (v.path === cfg.activeVault ? '（使用中）' : '')))
       if (v.path !== cfg.activeVault) {
-        const sw = node('button', 'btn', '切换'); sw.addEventListener('click', async function () { const r = await dshApi('setActiveVault', { path: v.path }); if (!r.ok) manageError(r.error); else { renderVault(); loadIntake(true) } })
-        const rm = node('button', 'btn', '移除'); rm.addEventListener('click', async function () { if (!window.confirm('仅从列表移除「' + (v.name || v.path) + '」？不会删除磁盘文件。')) return; const r = await dshApi('removeVault', { path: v.path }); if (!r.ok) manageError(r.error); else renderVault() })
+        const sw = node('button', 'btn', '切换')
+        sw.addEventListener('click', async function () {
+          const r = await dshApi('setActiveVault', { path: v.path })
+          if (!r.ok) { toast('切换失败：' + (r.error || '未知错误'), 'err'); return }
+          toast('已切换知识库。', 'ok'); await load()
+        })
+        const rm = node('button', 'btn', '移除')
+        rm.addEventListener('click', async function () {
+          if (!window.confirm('仅从列表移除「' + (v.name || v.path) + '」？不会删除磁盘文件。')) return
+          const r = await dshApi('removeVault', { path: v.path })
+          if (!r.ok) { toast('移除失败：' + r.error, 'err'); return }
+          renderVault()
+        })
         row.append(sw, rm)
       }
       list.append(row)
     })
-    box.append(list)
+    manage.append(list)
     const addRow = node('div', 'settings-actions')
     const input = node('input', 'input'); input.placeholder = '新库目录绝对路径'; input.style.flex = '1'
     const add = node('button', 'btn primary', '保存并初始化')
     add.addEventListener('click', async function () {
       const p = input.value.trim(); if (!p) return
       const r1 = await dshApi('setVault', { vault: p, name: p.split(/[\\/]/).pop() })
-      if (!r1.ok) { manageError(r1.error); return }
+      if (!r1.ok) { toast('新建失败：' + (r1.error || '未知错误'), 'err'); return }
       const r2 = await dshApi('initVault', { vault: p })
-      if (!r2.ok) { manageError(r2.error); return }
+      if (!r2.ok) { toast('初始化失败：' + (r2.error || '未知错误'), 'err'); return }
       await dshApi('rebuildIndex', {})
-      input.value = ''; renderVault(); loadIntake(true)
+      input.value = ''
+      toast('知识库已创建并初始化。', 'ok')
+      await load()
     })
-    addRow.append(input, add); box.append(addRow)
+    addRow.append(input, add)
+    manage.append(addRow)
+    box.append(manage)
   }
 
 function settingCard(label,desc,input){const card=node('div','card setting-row'),caption=node('label','',label);caption.htmlFor=input.id;card.append(caption,node('div','desc',desc),input);return card}
@@ -2544,32 +2923,45 @@ function renderSettings(){
   profileButton.addEventListener('click',openProfileSettings)
   profileCard.append(profileButton)
   panel.append(profileCard)
-  $('settings-save').disabled=state.settings.saving
 }
 function studioToken(){return new URLSearchParams(location.search).get('token')||''}
 async function loadSettings(force=false){
   if(state.settings.loading)return
   if(state.settings.data&&!force){renderSettings();return}
-  state.settings.loading=true;$('settings-status').classList.remove('error');$('settings-status').textContent='正在读取设置…';renderSettings()
-  try{const response=await fetch('studio-settings?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'读取设置失败');state.settings.data=body.result;state.settings.models=body.result.models||[];$('settings-status').textContent='';renderSettings();renderVault()}
+  state.settings.loading=true;$('settings-status').classList.remove('error');$('settings-status').textContent='正在读取设置…';if($('settings-autosave'))$('settings-autosave').textContent='自动保存已开启';renderSettings()
+  try{const response=await fetch('studio-settings?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'读取设置失败');state.settings.data=body.result;state.settings.models=body.result.models||[];$('settings-status').textContent='';renderSettings();bindSettingsAutoSave()}
   catch(e){clear($('settings-panel')).append(node('div','card','设置加载失败'));$('settings-status').textContent=e.message;$('settings-status').classList.add('error')}
-  finally{state.settings.loading=false;$('settings-save').disabled=state.settings.saving}
+  finally{state.settings.loading=false}
 }
-async function saveSettings(){
-  if(state.settings.saving||!state.settings.data)return
-  state.settings.saving=true;$('settings-save').disabled=true;$('settings-status').classList.remove('error');$('settings-status').textContent='正在保存…'
+function settingsPayload(){
+  const modelIndex=$('set-model').value;let defaultModel=null
+  if(modelIndex==='current')defaultModel=state.settings.data.settings.defaultModel
+  else if(modelIndex!==''){const m=state.settings.models[Number(modelIndex)];if(!m)throw new Error('所选模型已不在列表中，请刷新后重试');defaultModel={provider:m.provider,model:m.model}}
+  return {defaultModel,maxIngestConcurrency:Number($('set-concurrency').value),reviewLimit:Number($('set-review-limit').value),searchOpenMode:$('set-open-mode').value,graphMaxNodes:Number($('set-graph-max').value),autoRenderAfterIngest:$('set-auto-render').checked,graphShowLabels:$('set-graph-labels').checked,watchNotes:$('set-watch-notes').checked,autoIngestOnSave:$('set-auto-ingest-save').checked,freshnessDefaults:{note:Number($('set-fresh-note').value),literature:Number($('set-fresh-literature').value),reflection:Number($('set-fresh-reflection').value)}}
+}
+function bindSettingsAutoSave(){
+  if(state.settings.autoBound)return
+  const panel=$('settings-panel')
+  const schedule=(event)=>{if(!event.target.matches('input,select'))return;clearTimeout(state.settings.autoTimer);$('settings-status').classList.remove('error');$('settings-status').textContent='正在自动保存…';state.settings.autoTimer=setTimeout(()=>saveSettings({auto:true}),420)}
+  panel.addEventListener('input',schedule)
+  panel.addEventListener('change',schedule)
+  state.settings.autoBound=true
+}
+async function saveSettings({auto=false}={}){
+  if(!state.settings.data)return
+  if(state.settings.saving){state.settings.pending=true;return}
+  state.settings.saving=true;$('settings-status').classList.remove('error');$('settings-status').textContent=auto?'正在自动保存…':'正在保存…'
   try{
-    const modelIndex=$('set-model').value;let defaultModel=null
-    if(modelIndex==='current')defaultModel=state.settings.data.settings.defaultModel
-    else if(modelIndex!==''){const m=state.settings.models[Number(modelIndex)];if(!m)throw new Error('所选模型已不在列表中，请刷新后重试');defaultModel={provider:m.provider,model:m.model}}
-    const settings={defaultModel,maxIngestConcurrency:Number($('set-concurrency').value),reviewLimit:Number($('set-review-limit').value),searchOpenMode:$('set-open-mode').value,graphMaxNodes:Number($('set-graph-max').value),autoRenderAfterIngest:$('set-auto-render').checked,graphShowLabels:$('set-graph-labels').checked,watchNotes:$('set-watch-notes').checked,autoIngestOnSave:$('set-auto-ingest-save').checked,freshnessDefaults:{note:Number($('set-fresh-note').value),literature:Number($('set-fresh-literature').value),reflection:Number($('set-fresh-reflection').value)}}
-    const response=await fetch('studio-settings',{method:'POST',headers:{'content-type':'application/json','x-wiki-studio-token':studioToken()},body:JSON.stringify({settings})})
+    const response=await fetch('studio-settings',{method:'POST',headers:{'content-type':'application/json','x-wiki-studio-token':studioToken()},body:JSON.stringify({settings:settingsPayload()})})
     const body=await response.json();if(!body.ok)throw new Error(body.error||'保存失败')
-    state.settings.data=body.result;state.settings.models=body.result.models||[];$('settings-status').textContent='已保存。之后的摄入将使用新设置。';renderSettings()
-  }catch(e){$('settings-status').textContent=e.message;$('settings-status').classList.add('error')}
-  finally{state.settings.saving=false;$('settings-save').disabled=false}
+    state.settings.data=body.result;state.settings.models=body.result.models||[]
+    const time=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
+    $('settings-status').textContent='已自动保存 · '+time
+    if($('settings-autosave'))$('settings-autosave').textContent='已自动保存 · '+time
+    toast('设置已自动保存。','ok')
+  }catch(e){$('settings-status').textContent='自动保存失败：'+e.message;$('settings-status').classList.add('error');toast('设置保存失败：'+e.message,'err')}
+  finally{state.settings.saving=false;if(state.settings.pending){state.settings.pending=false;clearTimeout(state.settings.autoTimer);state.settings.autoTimer=setTimeout(()=>saveSettings({auto:true}),420)}}
 }
-$('settings-save').addEventListener('click',saveSettings)
 $('settings-reload').addEventListener('click',()=>{ $('settings-status').classList.remove('error');loadSettings(true) })
 $('notes-rules-add').addEventListener('click',()=>{ $('notes-rules-rows').append(notesRuleRow()) })
 $('notes-rules-preview').addEventListener('click',previewNotesRules)
