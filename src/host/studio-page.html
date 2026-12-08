@@ -65,7 +65,8 @@ body{background:
 .nav button.active::before{height:20px}
 .sidefoot{border-top:1px solid rgba(255,255,255,.10);color:#93a89b;line-height:1.7}
 .sidefoot b{color:#e9ddca}
-.main{padding:34px clamp(24px,4.2vw,58px) 64px;max-width:1440px;width:100%;margin:0 auto}
+.main{padding:30px clamp(18px,2vw,32px) 60px;max-width:none;width:100%;margin:0 auto}
+#view-home .grid{margin-top:26px}
 .top{margin-bottom:28px;align-items:flex-end}
 .top h1{font-family:var(--serif);font-size:33px;letter-spacing:-.02em;margin-bottom:6px}
 .top p{font-size:13px;letter-spacing:.01em;color:var(--muted)}
@@ -115,10 +116,8 @@ h1,h2,h3,.stat .value,.brand strong{font-family:var(--serif)}
 .ri-row .k{color:#0f5b49}
 .ri-row.why .k{color:#a35b29}.ri-row.how .k{color:#2f7d5a}
 .settings-current{background:#f7f3ea;border:1px solid #e7dfd0;color:#59655c}
-.settings-intro{border-left:3px solid #b56532}
-.settings-intro h2{font-size:22px;margin:0 0 6px}
-.settings-autosave{display:inline-flex;align-items:center;gap:7px;color:#3f735b;font-size:12px}
-.settings-autosave::before{content:"";width:6px;height:6px;border-radius:50%;background:#2f7d5a;box-shadow:0 0 0 4px rgba(47,125,90,.10)}
+.settings-bar{display:flex;align-items:center;gap:12px;margin:18px 0 2px}
+.settings-bar .settings-status{margin:0;flex:1;min-height:0}
 .setting-row label{font-size:13px;letter-spacing:.01em}
 .input,.select,.setting-row input[type=number],.setting-row select{background:#fffefb;border-color:#d8d1c4;border-radius:9px;transition:border-color .16s,box-shadow .16s}
 .input:focus,.select:focus,.setting-row input:focus,.setting-row select:focus{outline:none;border-color:#7ba994;box-shadow:0 0 0 3px rgba(15,91,73,.10)}
@@ -145,13 +144,13 @@ td{border-color:#eee8dc}
 .guide-facts div{border-top:1px solid rgba(244,239,229,.18);padding-top:10px;display:grid;gap:3px}
 .guide-facts b{font-family:var(--mono);font-size:11.5px;color:#e5c39b;letter-spacing:.06em}
 .guide-facts span{font-size:11.5px;color:#a9bdb0}
-.guide-shell{display:grid;grid-template-columns:210px minmax(0,1fr);gap:28px;margin-top:30px;align-items:start}
-.guide-toc{position:sticky;top:24px;background:#fbf8f1;border:1px solid var(--line);border-radius:14px;padding:17px 15px;display:grid;gap:6px}
-.guide-toc .eyebrow{margin:0 0 5px}
-.guide-toc a{color:#58665c;text-decoration:none;font-size:12px;padding:6px 7px;border-radius:7px}
+.guide-shell{display:block;margin-top:30px}
+.guide-toc{position:sticky;top:12px;z-index:6;background:rgba(251,248,241,.96);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:9px 10px;display:flex;gap:4px;overflow:auto;white-space:nowrap;margin-bottom:18px;box-shadow:0 8px 20px rgba(29,41,35,.04)}
+.guide-toc .eyebrow{margin:0 8px 0 4px;align-self:center}
+.guide-toc a{color:#58665c;text-decoration:none;font-size:12px;padding:6px 9px;border-radius:7px}
 .guide-toc a:hover{background:#eee8db;color:#0f5b49}
 .guide-body{min-width:0}
-.guide-section{background:#fffdf8;border:1px solid var(--line);border-radius:16px;padding:26px 28px;margin-bottom:16px;box-shadow:var(--shadow-sm)}
+.guide-section{background:#fffdf8;border:1px solid var(--line);border-radius:16px;padding:25px 26px;margin-bottom:16px;box-shadow:var(--shadow-sm)}
 .guide-section h3{font-family:var(--serif);font-size:29px;letter-spacing:-.02em;margin:3px 0 12px}
 .guide-section p{font-size:13.5px;line-height:1.9;color:#3f4a43}
 .guide-section p b{color:#17241d}
@@ -187,7 +186,8 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
 .guide-faq details{border-top:1px solid #e9e2d5;padding:11px 0}
 .guide-faq details:first-child{border-top:0}
 .guide-faq summary{cursor:pointer;font-size:13px;font-weight:650;color:#26352d}
-.guide-faq p{margin:7px 0 0;font-size:12.5px;color:#68756c;line-height:1.8}
+.guide-faq summary::before{content:"✦";color:#b56532;font-size:10px;margin-right:7px;display:inline-block;transform:translateY(-1px)}
+.guide-faq p{margin:7px 0 0 18px;font-size:12.5px;color:#68756c;line-height:1.8}
 .guide-glossary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin-top:12px}
 .guide-glossary div{display:grid;grid-template-columns:92px 1fr;gap:8px;padding:7px 0;border-bottom:1px dashed #e9e2d5}
 .guide-glossary b{font-size:12px;color:#1d2923}
@@ -552,16 +552,16 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
           <p class="eyebrow">09 · FAQ</p>
           <h3>常见问题</h3>
           <div class="guide-faq">
-            <details><summary>它和 Obsidian 是什么关系？</summary><p>Obsidian 管 notes/ 的写作与双链；LLM Wiki 管编译、证据、断言、页面与图谱。可以把 Obsidian 指向 notes/，但不要让两个工具同时重写同一段正文。</p></details>
-            <details><summary>为什么不能直接改 wiki 页面？</summary><p>wiki/ 是派生物，下一次重建会覆盖。要改知识，改证据或走断言提案；要改展示，改渲染规则。</p></details>
-            <details><summary>为什么模型抽出来 0 条？</summary><p>常见原因：模型只出推理没有正文、引文无法对齐、类/谓词不在本体、目录被排除、模型输出格式坏。先看任务诊断，不要直接放宽本体。</p></details>
-            <details><summary>权威度高是不是就一定对？</summary><p>不是。authority 是来源先验，conf 是模型置信度，二者都不能替代证据和人工判断。</p></details>
-            <details><summary>为什么本体不能随手改？</summary><p>改类/关系会让既有断言落到错误类型，甚至无法再摄入。所以已有库的修改要经过警告、差异、手敲确认句。</p></details>
-            <details><summary>可以只用 Agent 吗？</summary><p>可以发起摄入、研究、检索和提案；但接受知识、改本体、合并实体仍必须人工确认。</p></details>
-            <details><summary>为什么页面和图谱有时不一致？</summary><p>它们是不同派生物，可能处于不同重建时刻。先重建索引/页面/导航，再比较。</p></details>
-            <details><summary>删除笔记会删断言吗？</summary><p>不会直接删。索引标 detached，独立支撑的断言会出撤回提案，仍要人工处理。</p></details>
-            <details><summary>能不能把外部网页直接当事实？</summary><p>不能。外部内容一律 untrusted，先进 sources，再抽断言、进审阅。</p></details>
-            <details><summary>怎么开始一个全新领域？</summary><p>新建库 → 首次初始化 Profile → 用 6–8 篇真实材料试抽取 → 看差异 → 再批量摄入。</p></details>
+            <details open><summary>它和 Obsidian 是什么关系？</summary><p>它建立在 Obsidian 笔记库的基础上，向下兼容，不是替代关系。你的 Obsidian 库继续负责写作、双链、插件和日常整理；LLM Wiki 直接挂载同一份 <code>notes/</code>，在 Markdown 之上增加证据、断言、页面与图谱的编译层。两者共生又互补：Obsidian 负责“写下来”，LLM Wiki 负责“把写下来的东西变成可复核的知识”。已有 Obsidian 库不需要迁移或复制。</p></details>
+            <details open><summary>为什么不能直接改 wiki 页面？</summary><p>wiki/ 是派生物，下一次重建会覆盖。要改知识，改证据或走断言提案；要改展示，改渲染规则。</p></details>
+            <details open><summary>为什么模型抽出来 0 条？</summary><p>常见原因：模型只出推理没有正文、引文无法对齐、类/谓词不在本体、目录被排除、模型输出格式坏。先看任务诊断，不要直接放宽本体。</p></details>
+            <details open><summary>权威度高是不是就一定对？</summary><p>不是。authority 是来源先验，conf 是模型置信度，二者都不能替代证据和人工判断。</p></details>
+            <details open><summary>为什么本体不能随手改？</summary><p>改类/关系会让既有断言落到错误类型，甚至无法再摄入。所以已有库的修改要经过警告、差异、手敲确认句。</p></details>
+            <details open><summary>可以只用 Agent 吗？</summary><p>可以发起摄入、研究、检索和提案；但接受知识、改本体、合并实体仍必须人工确认。</p></details>
+            <details open><summary>为什么页面和图谱有时不一致？</summary><p>它们是不同派生物，可能处于不同重建时刻。先重建索引/页面/导航，再比较。</p></details>
+            <details open><summary>删除笔记会删断言吗？</summary><p>不会直接删。索引标 detached，独立支撑的断言会出撤回提案，仍要人工处理。</p></details>
+            <details open><summary>能不能把外部网页直接当事实？</summary><p>不能。外部内容一律 untrusted，先进 sources，再抽断言、进审阅。</p></details>
+            <details open><summary>怎么开始一个全新领域？</summary><p>新建库 → 首次初始化 Profile → 用 6–8 篇真实材料试抽取 → 看差异 → 再批量摄入。</p></details>
           </div>
         </section>
 
@@ -599,7 +599,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
   </section>
   <section class="view" id="view-settings">
     <div id="settings-error"></div>
-    <div class="card settings-intro"><h2>设置</h2><p>改动会自动保存，不再需要滚到底部找保存按钮。设置保存在本机插件配置中，对所有知识库生效；模型变更只影响之后发起的摄入。</p><div class="settings-actions"><button class="btn" id="settings-reload">恢复已保存值</button><span class="settings-autosave" id="settings-autosave">自动保存已开启</span></div><div class="settings-status" id="settings-status" role="status"></div></div>
+    <div class="settings-bar"><button class="btn" id="settings-reload">恢复已保存值</button><div class="settings-status" id="settings-status" role="status"></div></div>
     <div class="card" id="cred-card" style="margin-top:14px"><h2 style="margin:0 0 4px;font-size:16px">外部检索与深研 Key</h2><p class="sub">优先存 DSH credentials；Host 未暴露该服务时回退到本机 0600 密钥文件（不写插件配置、不回显明文）；留空保存即清除。SearXNG 填实例 URL，其余填 API Key。</p><div id="cred-list"></div></div>
     <div class="settings-grid" id="settings-panel" style="margin-top:14px"><div class="card">正在准备设置…</div></div>
     <div class="settings-current">设置保存在本机插件配置中，对所有知识库生效。模型变更只影响之后发起的摄入，不会中断正在运行的任务。</div>
@@ -2928,7 +2928,7 @@ function studioToken(){return new URLSearchParams(location.search).get('token')|
 async function loadSettings(force=false){
   if(state.settings.loading)return
   if(state.settings.data&&!force){renderSettings();return}
-  state.settings.loading=true;$('settings-status').classList.remove('error');$('settings-status').textContent='正在读取设置…';if($('settings-autosave'))$('settings-autosave').textContent='自动保存已开启';renderSettings()
+  state.settings.loading=true;$('settings-status').classList.remove('error');$('settings-status').textContent='正在读取设置…';renderSettings()
   try{const response=await fetch('studio-settings?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'读取设置失败');state.settings.data=body.result;state.settings.models=body.result.models||[];$('settings-status').textContent='';renderSettings();bindSettingsAutoSave()}
   catch(e){clear($('settings-panel')).append(node('div','card','设置加载失败'));$('settings-status').textContent=e.message;$('settings-status').classList.add('error')}
   finally{state.settings.loading=false}
@@ -2955,9 +2955,7 @@ async function saveSettings({auto=false}={}){
     const response=await fetch('studio-settings',{method:'POST',headers:{'content-type':'application/json','x-wiki-studio-token':studioToken()},body:JSON.stringify({settings:settingsPayload()})})
     const body=await response.json();if(!body.ok)throw new Error(body.error||'保存失败')
     state.settings.data=body.result;state.settings.models=body.result.models||[]
-    const time=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
-    $('settings-status').textContent='已自动保存 · '+time
-    if($('settings-autosave'))$('settings-autosave').textContent='已自动保存 · '+time
+    $('settings-status').textContent=''
     toast('设置已自动保存。','ok')
   }catch(e){$('settings-status').textContent='自动保存失败：'+e.message;$('settings-status').classList.add('error');toast('设置保存失败：'+e.message,'err')}
   finally{state.settings.saving=false;if(state.settings.pending){state.settings.pending=false;clearTimeout(state.settings.autoTimer);state.settings.autoTimer=setTimeout(()=>saveSettings({auto:true}),420)}}

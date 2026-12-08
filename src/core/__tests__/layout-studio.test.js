@@ -61,7 +61,7 @@ test('sources 嵌套证据：basename 能找到内容寻址副本', () => {
 
 test('Studio 页面：轻入口、分类、健康、引导和图谱路由标记齐全', () => {
   const html = renderStudioPage()
-  for (const marker of ['LLM Wiki', '笔记与分类', '同步健康', '新手引导', '人工审阅', 'review-list', 'onto-proposals', 'vault-card', 'studio-data', 'studio-settings', 'studio-ingest', 'candidate-list', '开始批量摄入', 'set-model', '默认摄入模型', 'sync-dirty', 'changes-list', 'set-watch-notes', 'set-auto-ingest-save', '/__dsh-llm-wiki/graph', 'Obsidian 只挂载 notes/', '知识库设定（高级）', 'settings-profile', 'profile-edit-banner', 'profile-preset', 'profile-name', 'profile-classes', 'profile-relations', 'profile-generate', 'profile-model', 'profile-test', 'profile-save', 'getProfile', 'profileDraft', 'profileTestExtract', 'notes-rules-rows', 'notes-rules-agent', 'notes-rules-save', 'notesRulesDraft', 'saveNotesRules', 'notesRulesPreview', '我已知且确认修改本体规则所可能导致的潜在影响和风险', 'vault-card', 'settings-autosave', 'bindSettingsAutoSave', 'settingsPayload', 'renderedEmpty', 'guide-hero', 'guide-ontology', 'guide-faq', 'guide-glossary', '.btn.primary:disabled', '知识空缺', '深入研究', 'unknownMap', 'unknownRefresh', 'unknownScan', 'unknownResearch', 'unknown-questions', 'unknown-structural', 'unknown-semantic', '扩展知识边界', 'unknown-expand-mode', 'unknown-expand-max', 'unknown-expand-depth', 'unknownExpansion', 'unknownExpand', 'unknownExpansionConfig', 'questionId: task.questionId', 'gapIds: task.gapIds']) {
+  for (const marker of ['LLM Wiki', '笔记与分类', '同步健康', '新手引导', '人工审阅', 'review-list', 'onto-proposals', 'vault-card', 'studio-data', 'studio-settings', 'studio-ingest', 'candidate-list', '开始批量摄入', 'set-model', '默认摄入模型', 'sync-dirty', 'changes-list', 'set-watch-notes', 'set-auto-ingest-save', '/__dsh-llm-wiki/graph', 'Obsidian 只挂载 notes/', '知识库设定（高级）', 'settings-profile', 'profile-edit-banner', 'profile-preset', 'profile-name', 'profile-classes', 'profile-relations', 'profile-generate', 'profile-model', 'profile-test', 'profile-save', 'getProfile', 'profileDraft', 'profileTestExtract', 'notes-rules-rows', 'notes-rules-agent', 'notes-rules-save', 'notesRulesDraft', 'saveNotesRules', 'notesRulesPreview', '我已知且确认修改本体规则所可能导致的潜在影响和风险', 'vault-card', 'settings-bar', 'bindSettingsAutoSave', 'settingsPayload', 'renderedEmpty', 'guide-hero', 'guide-ontology', 'guide-faq', 'guide-glossary', '.btn.primary:disabled', '知识空缺', '深入研究', 'unknownMap', 'unknownRefresh', 'unknownScan', 'unknownResearch', 'unknown-questions', 'unknown-structural', 'unknown-semantic', '扩展知识边界', 'unknown-expand-mode', 'unknown-expand-max', 'unknown-expand-depth', 'unknownExpansion', 'unknownExpand', 'unknownExpansionConfig', 'questionId: task.questionId', 'gapIds: task.gapIds']) {
     assert.ok(html.includes(marker), marker)
   }
   const nav = html.match(/<nav class="nav" id="nav">([\s\S]*?)<\/nav>/)?.[1]
@@ -90,6 +90,11 @@ test('Studio 页面：轻入口、分类、健康、引导和图谱路由标记�
   assert.ok(html.includes('empty && !rl.querySelector'), '空审阅队列必须防重复插入')
   assert.ok(html.includes('current.textContent === msg'), '相同 toast 必须去重')
   assert.ok(html.includes('设置已自动保存'), '自动保存必须有浮窗提醒')
+  assert.ok(!html.includes('settings-intro'), '设置页顶部自动保存说明栏必须移除')
+  assert.equal((html.match(/<details open><summary>/g) || []).length, 10, '常见问题默认展开')
+  assert.ok(html.includes('向下兼容') && html.includes('共生又互补'), 'Obsidian 关系必须强调兼容与互补')
+  assert.ok(html.includes('summary::before'), '常见问题标题前要有小符号')
+  assert.ok(html.includes('#view-home .grid{margin-top:26px}'), '首页知识库与统计卡要拉开间距')
   const client = fs.readFileSync(new URL('../../../client.js', import.meta.url), 'utf8')
   assert.ok(client.includes("id: 'llm-wiki-plus:search'"), '顶部快速检索必须保留')
   assert.ok(client.includes("key: 'open-studio'") && client.includes('打开工作台'), '主面板含打开工作台入口')
