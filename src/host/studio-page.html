@@ -65,7 +65,7 @@ body{background:
 .nav button.active::before{height:20px}
 .sidefoot{border-top:1px solid rgba(255,255,255,.10);color:#93a89b;line-height:1.7}
 .sidefoot b{color:#e9ddca}
-.main{padding:30px clamp(18px,2vw,32px) 60px;max-width:none;width:100%;margin:0 auto}
+.main{padding:30px clamp(18px,2vw,32px) 60px;max-width:1720px;width:100%;margin:0 auto}
 #view-home .grid{margin-top:26px}
 .top{margin-bottom:28px;align-items:flex-end}
 .top h1{font-family:var(--serif);font-size:33px;letter-spacing:-.02em;margin-bottom:6px}
@@ -144,12 +144,12 @@ td{border-color:#eee8dc}
 .guide-facts div{border-top:1px solid rgba(244,239,229,.18);padding-top:10px;display:grid;gap:3px}
 .guide-facts b{font-family:var(--mono);font-size:11.5px;color:#e5c39b;letter-spacing:.06em}
 .guide-facts span{font-size:11.5px;color:#a9bdb0}
-.guide-shell{display:block;margin-top:30px}
-.guide-toc{position:sticky;top:12px;z-index:6;background:rgba(251,248,241,.96);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:9px 10px;display:flex;gap:4px;overflow:auto;white-space:nowrap;margin-bottom:18px;box-shadow:0 8px 20px rgba(29,41,35,.04)}
-.guide-toc .eyebrow{margin:0 8px 0 4px;align-self:center}
-.guide-toc a{color:#58665c;text-decoration:none;font-size:12px;padding:6px 9px;border-radius:7px}
+.guide-shell{display:grid;grid-template-columns:190px minmax(0,1fr);gap:22px;max-width:1680px;margin:30px auto 0;align-items:start}
+.guide-toc{position:sticky;top:24px;z-index:6;background:#fbf8f1;border:1px solid var(--line);border-radius:14px;padding:17px 15px;display:grid;gap:5px;margin-bottom:0;box-shadow:0 8px 20px rgba(29,41,35,.04)}
+.guide-toc .eyebrow{margin:0 0 5px}
+.guide-toc a{color:#58665c;text-decoration:none;font-size:12px;padding:6px 7px;border-radius:7px}
 .guide-toc a:hover{background:#eee8db;color:#0f5b49}
-.guide-body{min-width:0}
+.guide-body{min-width:0;max-width:1380px}
 .guide-section{background:#fffdf8;border:1px solid var(--line);border-radius:16px;padding:25px 26px;margin-bottom:16px;box-shadow:var(--shadow-sm)}
 .guide-section h3{font-family:var(--serif);font-size:29px;letter-spacing:-.02em;margin:3px 0 12px}
 .guide-section p{font-size:13.5px;line-height:1.9;color:#3f4a43}
