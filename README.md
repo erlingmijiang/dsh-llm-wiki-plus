@@ -4,6 +4,10 @@
 
 `llm-wiki-plus` 把 Karpathy 的 LLM Wiki 模式落成一个可配置领域的本地知识库：材料由你提供，Agent 负责编译、维护、检索与发现；知识不是聊天记录里的一次性回答，而是可追溯、可校验、可迭代的本地资产。
 
+## Agent 预设
+
+安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；不会自动创建会话，也不会启动 dsh-master 的总管预设。
+
 - 版本：`0.1.6`（**Agent 预设**：内置可选「LLM Wiki 管家」新会话预设，不自动启动，也不触碰 dsh-master；使用反馈修复：首页摘要缓存、默认模型选择、Agent 摄入、浮层遮挡、临时忽略列表、图谱全量/参数/拖动、同步失败、AI 解读显式按钮）
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
