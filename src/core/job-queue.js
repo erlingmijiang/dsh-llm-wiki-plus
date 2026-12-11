@@ -13,14 +13,23 @@ import { ingestSource } from './ingest-pipeline.js'
 const MAX_BATCHES = 30
 
 // ─── 全局摄入信号量 ────────────────────────────────────────────
-const GLOBAL = { active: 0, waiters: [] }
+const GLOBAL = { active: 0, waiters: [], generation: 0 }
 
 /** 在全局并发额度内执行 fn；limit 每次出队时重新读取。 */
 export function ingestSlot(limit, fn) {
   return new Promise((resolve, reject) => {
-    GLOBAL.waiters.push({ fn, resolve, reject, limit })
+    GLOBAL.waiters.push({ fn, resolve, reject, limit, generation: GLOBAL.generation })
     pump()
   })
+}
+
+/** 手动恢复：模型流卡死且旧版本没有超时时，允许把占用计数归零；旧 promise 结束不会把计数减成负数。 */
+export function resetIngestSlots() {
+  GLOBAL.generation += 1
+  const waiters = GLOBAL.waiters.splice(0)
+  for (const waiter of waiters) waiter.reject(new Error('摄入队列已被手动重置，请重试'))
+  GLOBAL.active = 0
+  pump()
 }
 
 function pump() {
@@ -30,11 +39,12 @@ function pump() {
     if (GLOBAL.active >= limit) break
     GLOBAL.waiters.shift()
     GLOBAL.active++
+    const generation = head.generation
     Promise.resolve()
       .then(head.fn)
       .then(head.resolve, head.reject)
       .finally(() => {
-        GLOBAL.active--
+        if (generation === GLOBAL.generation) GLOBAL.active--
         pump()
       })
   }
