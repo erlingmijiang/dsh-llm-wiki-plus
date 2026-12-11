@@ -3083,11 +3083,11 @@ export async function handleApi(ctx, action, payload) {
       })
       // 默认仍只返回待处理（向后兼容）；view=all 返回全状态分组供管理页页签与历史
       if (payload.view === 'all') {
-        const items = await allItems(vault)
+        const items = await enrichReviewDisplay(vault, await allItems(vault))
         return {
-          pending: attachCached(await enrichReviewDisplay(vault, items.filter((i) => i.status === 'pending'))),
-          deferred: attachCached(await enrichReviewDisplay(vault, items.filter((i) => i.status === 'deferred'))),
-          resolved: await enrichReviewDisplay(vault, items.filter((i) => i.status === 'accepted' || i.status === 'rejected')),
+          pending: attachCached(items.filter((i) => i.status === 'pending')),
+          deferred: attachCached(items.filter((i) => i.status === 'deferred')),
+          resolved: items.filter((i) => i.status === 'accepted' || i.status === 'rejected'),
         }
       }
       return { items: attachCached(await enrichReviewDisplay(vault, await pendingItems(vault, { limit: payload.limit ?? 20 }))) }
