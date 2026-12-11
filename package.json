@@ -1,6 +1,6 @@
 {
   "name": "dsh-llm-wiki-plus",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "LLM Wiki Plus — 可配置 Profile 的本地知识库引擎：断言即真相、本体即闸门，图谱从断言中生长。",
   "private": false,
   "license": "MIT",
