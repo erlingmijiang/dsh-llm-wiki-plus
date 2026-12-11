@@ -7,6 +7,7 @@
 // 没有答案时自动加预算重试，仍失败则抛出可操作的错误（而不是记成 0 条成功）；
 // ③输出类型检测 + 带上下文的一次修复重试；④模型显式声明「本块无断言」。
 
+const STREAM_TIMEOUT_MS = 180000
 const DEFAULT_EXTRACT_MAX_TOKENS = 8192
 const MAX_RETRY_MAX_TOKENS = 16384
 const REPAIR_INPUT_LIMIT = 2000
@@ -151,24 +152,39 @@ async function streamOnce(ctx, { provider, model, messages, maxTokens, reasoning
   let promptTokens = 0
   let completionTokens = 0
   const seenTypes = {}
-  for await (const chunk of ctx.llm.stream(request)) {
-    seenTypes[chunk.type] = (seenTypes[chunk.type] ?? 0) + 1
-    if (chunk.type === 'text-delta') {
-      text += chunk.text
-    } else if (chunk.type === 'reasoning-delta') {
-      reasoningChars += (chunk.text ?? '').length
-    } else if (chunk.type === 'usage') {
-      promptTokens = chunk.usage?.inputTokens ?? 0
-      completionTokens = chunk.usage?.outputTokens ?? 0
-    } else if (chunk.type === 'finish') {
-      finishReason = chunk.reason?.kind ?? 'unknown'
-      if (chunk.reason?.kind === 'error') {
-        throw new Error(`LLM 调用失败：${chunk.reason.failure?.message ?? 'unknown'}`)
-      }
-      if (chunk.reason?.kind === 'aborted') {
-        throw new Error(`LLM 调用被取消：${chunk.reason.failure?.message ?? 'aborted'}`)
+  const iterator = ctx.llm.stream(request)[Symbol.asyncIterator]()
+  let timer = null
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`LLM 调用超时（${STREAM_TIMEOUT_MS / 1000}s）；已释放摄入队列，请检查模型 provider 或稍后重试`)), STREAM_TIMEOUT_MS)
+  })
+  try {
+    while (true) {
+      const next = await Promise.race([iterator.next(), timeout])
+      if (next.done) break
+      const chunk = next.value
+      seenTypes[chunk.type] = (seenTypes[chunk.type] ?? 0) + 1
+      if (chunk.type === 'text-delta') {
+        text += chunk.text
+      } else if (chunk.type === 'reasoning-delta') {
+        reasoningChars += (chunk.text ?? '').length
+      } else if (chunk.type === 'usage') {
+        promptTokens = chunk.usage?.inputTokens ?? 0
+        completionTokens = chunk.usage?.outputTokens ?? 0
+      } else if (chunk.type === 'finish') {
+        finishReason = chunk.reason?.kind ?? 'unknown'
+        if (chunk.reason?.kind === 'error') {
+          throw new Error(`LLM 调用失败：${chunk.reason.failure?.message ?? 'unknown'}`)
+        }
+        if (chunk.reason?.kind === 'aborted') {
+          throw new Error(`LLM 调用被取消：${chunk.reason.failure?.message ?? 'aborted'}`)
+        }
       }
     }
+  } catch (error) {
+    try { await iterator.return?.() } catch { /* 释放底层流 */ }
+    throw error
+  } finally {
+    clearTimeout(timer)
   }
   return {
     text,

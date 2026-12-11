@@ -12,7 +12,7 @@ import { pendingItems, accept, reject, defer, queueStats, enqueue, getItem, allI
 import { generateReviewInsight, readReviewInsight } from './src/core/review-insight.js'
 import { makeIngestLlm, listAvailableModels, makeChatLlm, parseClaimsFromText } from './src/host/llm-adapter.js'
 import { alignWithLangExtract } from './src/host/langextract-adapter.js'
-import { IngestJobQueue, ingestSlot, ingestSlots } from './src/core/job-queue.js'
+import { IngestJobQueue, ingestSlot, ingestSlots, resetIngestSlots } from './src/core/job-queue.js'
 import { removeVaultEntry } from './src/core/vault-list.js'
 import { planIntake, applyIntake, DEFAULT_MAX_FILES } from './src/core/source-intake.js'
 import { lintVault } from './src/core/lint.js'
@@ -2536,6 +2536,10 @@ export async function handleApi(ctx, action, payload) {
       writePluginConfig({ settings: merged })
       await ensureNotesWatcher(ctx, globalThis.__dshLlmWikiPlusLifecycle)
       return merged
+    }
+    case 'resetIngestSlots': {
+      resetIngestSlots()
+      return { slots: ingestSlots() }
     }
     case 'getIngestIgnores': {
       const vault = requireVault(ctx)
