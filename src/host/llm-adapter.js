@@ -455,7 +455,15 @@ function firstParsedConsolidate(text) {
 async function defaultProvider(ctx) {
   const providers = await ctx.llm.listProviders()
   if (!providers.length) throw new Error('DSH 未配置任何 LLM provider')
-  return providers[0].id
+  // 第一个 provider 可能只是凭据壳（例如 deepseek-official）而没有模型；
+  // 默认选择必须落到第一个真正有模型的 provider，否则同步/Agent 摄入会整批失败。
+  for (const provider of providers) {
+    try {
+      const models = await ctx.llm.listModels(provider.id)
+      if (models.length) return provider.id
+    } catch { /* 跳过不可用 provider */ }
+  }
+  throw new Error('DSH 已配置 provider，但没有任何可用模型')
 }
 
 async function defaultModel(ctx, provider) {

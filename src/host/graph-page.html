@@ -48,6 +48,10 @@
     align-items: center;
     gap: 6px;
   }
+  .physics { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+  .physics summary { cursor: pointer; color: var(--text); }
+  .physics label { display: inline-flex; align-items: center; gap: 5px; }
+  .physics input[type="range"] { width: 74px; accent-color: #2563eb; }
   button {
     font: inherit;
     font-size: 12px;
@@ -84,7 +88,9 @@
   .edge.hl text { fill: #2563eb; font-weight: 600; }
   #canvas.no-edge-labels .edge text { display: none; }
   #canvas.no-edge-labels .edge.hl text { display: block; }
-  .node { cursor: pointer; }
+  .node { cursor: grab; }
+  .node.dragging { cursor: grabbing; }
+  .node.dragging circle { stroke: #b45309; }
   .node circle { stroke: #fff; stroke-width: 2; }
   .node text { fill: #475569; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: #fbfcfe; stroke-width: 3px; stroke-linejoin: round; }
   .node.sel circle { stroke: #111827; stroke-width: 3; }
@@ -190,6 +196,7 @@
       <option value="400">最多 400 节点</option>
       <option value="1000">最多 1000 节点</option>
       <option value="2500" selected>最多 2500 节点</option>
+      <option value="12000">全部节点（可能较慢）</option>
     </select>
   </div>
   <div class="tool">
@@ -199,6 +206,14 @@
     <button id="fit" title="缩放到全部节点可见">适应窗口</button>
     <button id="reload" class="primary">刷新数据</button>
   </div>
+  <details class="physics">
+    <summary>布局参数</summary>
+    <label>向心 <input id="ph-center" type="range" min="0" max="0.02" step="0.001" value="0.003"></label>
+    <label>排斥 <input id="ph-repel" type="range" min="1000" max="30000" step="500" value="9000"></label>
+    <label>连线吸引 <input id="ph-spring" type="range" min="0.005" max="0.15" step="0.005" value="0.03"></label>
+    <label>连线长度 <input id="ph-distance" type="range" min="60" max="400" step="10" value="140"></label>
+    <button id="relayout">重新布局</button>
+  </details>
 </header>
 <main>
   <div id="stage">
@@ -259,7 +274,8 @@
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
   var PALETTE = ['#4a90d9', '#7c9a6b', '#b07cc6', '#d99a4a', '#5aa6a6', '#c96b6b', '#8a7cd9', '#a3a34a', '#4a9ab0', '#c46a9a'];
-  var state = { data: null, k: 1, tx: 0, ty: 0, sel: null, type: '', labels: true, query: '', dragging: false, moved: 0 };
+  var state = { data: null, k: 1, tx: 0, ty: 0, sel: null, type: '', labels: true, query: '', dragging: false, moved: 0, forceLayout: false,
+    physics: { center: 0.003, repel: 9000, spring: 0.03, distance: 140 } };
 
   var els = {};
   var adj = new Map();
@@ -285,6 +301,12 @@
     els.labels = document.getElementById('labels');
     els.cap = document.getElementById('cap');
     els.zoomPct = document.getElementById('zoomPct');
+    els.physics = { center: document.getElementById('ph-center'), repel: document.getElementById('ph-repel'), spring: document.getElementById('ph-spring'), distance: document.getElementById('ph-distance') };
+    try {
+      var savedPhysics = JSON.parse(localStorage.getItem('llm-wiki-graph-physics') || '{}');
+      Object.keys(state.physics).forEach(function (key) { if (Number.isFinite(Number(savedPhysics[key]))) state.physics[key] = Number(savedPhysics[key]) });
+    } catch (e) { /* 使用默认参数 */ }
+    Object.keys(els.physics).forEach(function (key) { if (els.physics[key]) els.physics[key].value = state.physics[key] });
 
     bind();
     bindKhTabs();
@@ -300,6 +322,10 @@
     els.svg.addEventListener('pointerleave', onUp);
     els.nodes.addEventListener('pointerover', function (e) { var g = closestNode(e.target); if (g) hover(g.getAttribute('data-nid')); });
     els.nodes.addEventListener('pointerout', function (e) { if (!closestNode(e.relatedTarget)) hover(null); });
+    els.nodes.addEventListener('pointerdown', onNodeDown, true);
+    window.addEventListener('pointermove', onNodeMove);
+    window.addEventListener('pointerup', onNodeUp);
+    window.addEventListener('pointercancel', onNodeUp);
     els.nodes.addEventListener('click', function (e) {
       if (state.moved > 5) return;
       var g = closestNode(e.target);
@@ -310,6 +336,14 @@
     els.zoomPct.addEventListener('click', function () { state.k = 1; state.tx = 0; state.ty = 0; applyTransform(); });
     document.getElementById('fit').addEventListener('click', fit);
     document.getElementById('reload').addEventListener('click', load);
+    Object.keys(els.physics).forEach(function (key) {
+      if (!els.physics[key]) return
+      els.physics[key].addEventListener('input', function (event) {
+        state.physics[key] = Number(event.target.value)
+        try { localStorage.setItem('llm-wiki-graph-physics', JSON.stringify(state.physics)) } catch (e) { /* 忽略 */ }
+      })
+    })
+    document.getElementById('relayout').addEventListener('click', function () { state.forceLayout = true; render(); fit(); });
     els.type.addEventListener('change', function () { state.type = els.type.value; render(); fit(); });
     els.labels.addEventListener('change', function () { state.labels = els.labels.checked; state.labelsTouched = true; applyLabelMode(); });
     els.q.addEventListener('input', function () { state.query = els.q.value.trim().toLowerCase(); applyQueryDim(); });
@@ -333,6 +367,38 @@
     return null;
   }
 
+  function onNodeDown(e) {
+    if (e.button !== 0) return
+    var g = closestNode(e.target)
+    if (!g) return
+    var node = byId(g.getAttribute('data-nid'))
+    if (!node) return
+    e.preventDefault(); e.stopPropagation()
+    state.dragNode = { id: node.id, x: node._x, y: node._y, sx: e.clientX, sy: e.clientY, el: g }
+    g.classList.add('dragging')
+  }
+  function onNodeMove(e) {
+    var drag = state.dragNode
+    if (!drag) return
+    e.preventDefault()
+    var node = byId(drag.id)
+    if (!node) return
+    node._x = drag.x + (e.clientX - drag.sx) / state.k
+    node._y = drag.y + (e.clientY - drag.sy) / state.k
+    drag.el.setAttribute('transform', 'translate(' + node._x + ',' + node._y + ')')
+    var edges = els.edges.querySelectorAll('[data-s="' + cssEscape(drag.id) + '"], [data-o="' + cssEscape(drag.id) + '"]')
+    for (var i = 0; i < edges.length; i++) {
+      var edge = edges[i], a = byId(edge.getAttribute('data-s')), b = byId(edge.getAttribute('data-o')), line = edge.querySelector('line'), text = edge.querySelector('text')
+      if (!a || !b || !line) continue
+      line.setAttribute('x1', a._x); line.setAttribute('y1', a._y); line.setAttribute('x2', b._x); line.setAttribute('y2', b._y)
+      if (text) { text.setAttribute('x', (a._x + b._x) / 2); text.setAttribute('y', (a._y + b._y) / 2) }
+    }
+  }
+  function onNodeUp() {
+    if (!state.dragNode) return
+    state.dragNode.el.classList.remove('dragging')
+    state.dragNode = null
+  }
   function colorOf(type) {
     var h = 0;
     for (var i = 0; i < String(type).length; i++) h = (h * 31 + String(type).charCodeAt(i)) % 997;
@@ -541,8 +607,25 @@
     });
   }
 
+  function hashString(text) {
+    var hash = 2166136261
+    for (var i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 16777619) }
+    return (hash >>> 0).toString(36)
+  }
   function plot(nodes, done) {
     var n = nodes.length;
+    var layoutKey = 'llm-wiki-graph-layout:' + hashString(nodes.map(function (node) { return node.id }).join('|'))
+    if (!state.forceLayout) {
+      try {
+        var cached = JSON.parse(localStorage.getItem(layoutKey) || 'null')
+        if (cached && nodes.every(function (node) { return Array.isArray(cached[node.id]) })) {
+          nodes.forEach(function (node) { node._x = Number(cached[node.id][0]); node._y = Number(cached[node.id][1]) })
+          done()
+          return
+        }
+      } catch (e) { /* 缓存损坏则重新布局 */ }
+    }
+    state.forceLayout = false
     var xs = new Float64Array(n), ys = new Float64Array(n);
     var vx = new Float64Array(n), vy = new Float64Array(n);
     var index = new Map();
@@ -572,7 +655,7 @@
     var alpha = 1;
     var cell = 190;
     var CUT = 520, CUT2 = CUT * CUT;
-    var REP = 9000;
+    var REP = state.physics.repel;
 
     function step(stepIndex) {
       var grid = new Map();
@@ -603,17 +686,17 @@
           }
         }
       }
-      var spring = 0.03;
+      var spring = state.physics.spring;
       for (var l = 0; l < links.length; l++) {
         var a = links[l][0], b = links[l][1];
         var dx2 = xs[b] - xs[a], dy2 = ys[b] - ys[a];
         var dd = Math.sqrt(dx2 * dx2 + dy2 * dy2) || 0.01;
-        var force = (dd - 140) * spring;
+        var force = (dd - state.physics.distance) * spring;
         var ux = dx2 / dd, uy = dy2 / dd;
         xs[a] += ux * force; ys[a] += uy * force;
         xs[b] -= ux * force; ys[b] -= uy * force;
       }
-      var center = 0.003 * alpha;
+      var center = state.physics.center * alpha;
       for (var c = 0; c < n; c++) {
         xs[c] -= xs[c] * center;
         ys[c] -= ys[c] * center;
@@ -660,10 +743,13 @@
       var budget = Math.min(24, iters - it);
       for (var t = 0; t < budget; t++) { step(it); it++; }
       if (it < iters) { requestAnimationFrame(chunk); return; }
+      var snapshot = {};
       for (var i3 = 0; i3 < n; i3++) {
         nodes[i3]._x = xs[i3];
         nodes[i3]._y = ys[i3];
+        snapshot[nodes[i3].id] = [Math.round(xs[i3] * 10) / 10, Math.round(ys[i3] * 10) / 10];
       }
+      try { localStorage.setItem(layoutKey, JSON.stringify(snapshot)) } catch (e) { /* 空间不足时忽略缓存 */ }
       done();
     }
     chunk();

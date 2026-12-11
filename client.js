@@ -940,6 +940,8 @@
             if (boxEl.querySelector && boxEl.querySelector('textarea, [contenteditable="true"]')) break
             boxEl = boxEl.parentElement
           }
+          // 只盖输入区，不盖整块 composer：否则「取消本次摄入」也会被 pointer-events 吃掉。
+          var editableEl = boxEl?.querySelector?.('textarea, [contenteditable="true"]') || null
           var scrim = document.createElement('div')
           scrim.setAttribute('data-llm-wiki-ingest-lock', '1')
           scrim.style.cssText = 'position:fixed;z-index:9998;pointer-events:auto;border:2px solid #dc2626;border-radius:14px;background:rgba(254,242,242,.55);'
@@ -949,7 +951,7 @@
           scrim.appendChild(label)
           document.body.appendChild(scrim)
           var place = function () {
-            var target = boxEl || el
+            var target = editableEl || el
             if (!target) return
             var r = target.getBoundingClientRect()
             scrim.style.left = (r.left - 2) + 'px'

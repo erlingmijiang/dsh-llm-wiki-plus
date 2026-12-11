@@ -239,12 +239,15 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
       <div>
         <div class="card">
           <div class="toolbar"><input class="input" id="intake-query" placeholder="过滤文件路径…"><select class="select" id="intake-filter"><option value="all">全部文本</option><option value="todo">仅未处理</option><option value="notes">仅笔记</option><option value="source">仅外部材料</option></select><label class="check" style="font-weight:500;font-size:12.5px"><input type="checkbox" id="intake-reprocess">允许重摄已处理</label></div>
-          <div class="ingest-actions"><button class="btn" id="intake-all">全选当前结果</button><span class="muted" id="intake-selected">已选 0 个</span><span class="muted" id="intake-processed-hint" style="font-size:12px"></span><span style="flex:1"></span><select class="select" id="intake-model" title="本次摄入模型"></select><button class="btn primary" id="intake-start">开始批量摄入</button></div>
+          <div class="ingest-actions"><button class="btn" id="intake-all">全选当前结果</button><button class="btn" id="intake-ignore">忽略所选</button><span class="muted" id="intake-selected">已选 0 个</span><span class="muted" id="intake-processed-hint" style="font-size:12px"></span><span style="flex:1"></span><select class="select" id="intake-model" title="本次摄入模型"></select><button class="btn primary" id="intake-start">开始批量摄入</button></div>
           <div class="candidate-list" id="candidate-list"><div class="empty">正在扫描可摄入文件…</div></div>
         </div>
         <div class="section card" id="needs-card" hidden><h2>需要先转换 <button class="btn" id="needs-convert-all" style="margin-left:8px">全部自动转换</button></h2><p class="sub">PDF/PPTX/DOCX/EPUB 由插件内子智能体一键转换（不创建 DSH 会话、不占子代理）；图片仍需对话 Agent 视觉转换。</p><div class="needs-list" id="needs-list"></div></div>
       </div>
-      <div class="card"><div class="job-head"><strong>摄入队列</strong><span class="sp"></span><button class="btn" id="jobs-refresh">刷新进度</button><button class="btn" id="jobs-clear">清理已结束</button></div><div id="jobs-list"><div class="empty">还没有摄入任务</div></div></div>
+      <div>
+        <div class="card"><div class="job-head"><strong>摄入队列</strong><span class="sp"></span><button class="btn" id="jobs-refresh">刷新进度</button><button class="btn" id="jobs-clear">清理已结束</button></div><div id="jobs-list"><div class="empty">还没有摄入任务</div></div></div>
+        <div class="card" style="margin-top:14px"><div class="job-head"><strong>临时忽略列表</strong><span class="sp"></span><span class="muted" id="ignored-hint" style="font-size:11.5px">不参与全选</span></div><p class="sub" style="margin-top:4px">反复失败或暂不想处理的文件放这里；不会删除原文件，可随时恢复或复制给 Agent 排查。</p><div id="ignored-list"><div class="empty">暂无忽略文件</div></div></div>
+      </div>
     </div>
   </section>
   <section class="view" id="view-profile">
@@ -590,7 +593,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
     <div class="settings-grid">
       <div class="card"><h2 style="margin:0 0 4px;font-size:16px">审阅队列</h2><p class="sub" id="review-sub">加载中…</p>
         <div class="review-tabs" id="review-tabs"><button data-rtab="pending" class="active">待处理</button><button data-rtab="deferred">已延后</button><button data-rtab="resolved">已处理</button></div>
-        <div class="review-toolbar" id="review-toolbar"><button class="btn" id="review-multi">多选</button><span class="muted" id="review-selected-hint" style="font-size:12px"></span><span style="flex:1"></span><button class="btn primary" id="review-accept-many" hidden>接受所选</button><button class="btn" id="review-reject-many" hidden>驳回所选</button><button class="btn" id="review-defer-many" hidden>延后所选</button></div>
+        <div class="review-toolbar" id="review-toolbar"><button class="btn" id="review-multi">多选</button><button class="btn" id="review-ai-page">生成本页 AI 解读</button><span class="muted" id="review-selected-hint" style="font-size:12px"></span><span style="flex:1"></span><button class="btn primary" id="review-accept-many" hidden>接受所选</button><button class="btn" id="review-reject-many" hidden>驳回所选</button><button class="btn" id="review-defer-many" hidden>延后所选</button></div>
         <div id="review-list"></div>
         <div id="review-sentinel" style="height:1px"></div>
       </div>
@@ -608,7 +611,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
 </div>
 <script>
 const PROFILE_EDIT_CONFIRM_PHRASE = '我已知且确认修改本体规则所可能导致的潜在影响和风险'
-const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false,autoBound:false,autoTimer:null,pending:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
+const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false,autoBound:false,autoTimer:null,pending:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],ignored:[],ignoredEntries:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
 const $=id=>document.getElementById(id)
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild);return n}
@@ -862,6 +865,20 @@ function renderCandidates(){
   for(const item of items){const label=node('label','candidate'+(item.processed&&!state.intake.allowReprocess?' done':'')),check=node('input');check.type='checkbox';check.dataset.path=item.path;check.checked=state.intake.selected.has(item.path);check.disabled=!selectable(item);check.addEventListener('change',()=>{if(check.checked)state.intake.selected.add(item.path);else state.intake.selected.delete(item.path);syncSelectionUI()});const pathText=node('span','path',item.path);const origin=node('span','badge '+(item.origin==='notes'?'origin-note':'origin-source'),item.origin==='notes'?(item.class==='literature'?'文献':item.class==='reflection'?'感悟':'笔记'):(item.legacy?'旧源':'材料'));const size=node('span','size',(item.size/1024).toFixed(1)+'K');label.append(check,pathText,origin,size);if(item.processed){const b=node('span','badge done',`已摄入 ${item.lastClaims||0} 条`);b.title='内容哈希未变，默认不可选；勾选「允许重摄已处理」可强制重摄';label.append(b)}else if(item.zeroClaimRetry){const b=node('span','badge retry','上次 0 条，可重试');b.title='内容没变，但上次摄入没抽出任何断言；勾选后会真正重新调用模型，不会被跳过';label.append(b)}else if(item.contentChanged){const b=node('span','badge changed','内容已改动');b.title='台账哈希与当前内容不一致，建议重摄';label.append(b)}list.append(label)}
   syncSelectionUI()
 }
+function renderIgnored(){
+  const items=state.intake.ignored||[],box=clear($('ignored-list'))
+  $('ignored-hint').textContent=items.length?`${items.length} 个 · 不参与全选`:'不参与全选'
+  if(!items.length){box.append(node('div','empty','暂无忽略文件'));return}
+  for(const item of items){
+    const row=node('div','job-item')
+    row.append(node('span','badge excluded','忽略'),node('span','p',item.path||item))
+    const back=node('button','btn','恢复');back.style.fontSize='11px';back.style.padding='2px 8px'
+    back.addEventListener('click',async()=>{const r=await dshApi('removeIngestIgnore',{path:item.path||item});if(!r.ok){toast('恢复失败：'+r.error,'err');return}toast('已恢复到摄入队列。','ok');await loadIntake(true)})
+    const ask=node('button','btn','交给 Agent');ask.style.fontSize='11px';ask.style.padding='2px 8px'
+    ask.addEventListener('click',async()=>{const text='请检查这个摄入失败文件并给出修复建议：'+(item.path||item);try{await navigator.clipboard.writeText(text);toast('已复制给 Agent 的检查指令。','ok')}catch{toast('复制失败，请手动复制路径：'+(item.path||item),'err')}})
+    row.append(back,ask);box.append(row)
+  }
+}
 function renderNeeds(){const items=state.intake.needsProcessing;$('needs-card').hidden=!items.length;const list=clear($('needs-list'));for(const item of items.slice(0,30)){const row=node('div','job-item');row.append(node('span','badge excluded',item.kind),node('span','p',item.path));const auto=/\.(pdf|pptx|docx|epub)$/i.test(item.path);const convert=node('button','btn',auto?'自动转换':'复制转换指令');convert.addEventListener('click',()=>convertDocument(item.path,convert));row.append(convert);list.append(row)}if(items.length>30)list.append(node('div','muted',`其余 ${items.length-30} 个从略`))}
 // 插件内转换子智能体：PDF/PPTX/DOCX/EPUB 直接跑；图片等无视觉通道的类型降级为可复制指令。
 async function runConvert(rel) {
@@ -983,7 +1000,7 @@ async function loadIntake(force=false){
   if(state.intake.loading)return
   if(state.intake.loaded&&!force){renderCandidates();renderJobs();renderIntakeModel();return}
   state.intake.loading=true;intakeError('')
-  try{const response=await fetch('studio-ingest?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'扫描失败');const result=body.result;state.intake.candidates=result.candidates||[];state.intake.needsProcessing=result.needsProcessing||[];state.intake.rootFiles=result.rootFiles||[];state.intake.unmatched=result.unmatched||[];state.intake.jobs=result.jobs||[];state.intake.models=result.models||[];state.intake.loaded=true;const valid=new Set(state.intake.candidates.map(item=>item.path));for(const p of [...state.intake.selected])if(!valid.has(p))state.intake.selected.delete(p);if(!state.intake.modelInitialized){state.intake.model=result.defaultModel?result.defaultModel.provider+'::'+result.defaultModel.model:'';state.intake.modelInitialized=true}renderIntakeModel();renderCandidates();renderNeeds();renderJobs();if(state.intake.rootFiles.length)intakeError(`根目录有 ${state.intake.rootFiles.length} 个草稿被排除；正式笔记请移动到【主题】等目录。`,'info');if(result.modelsError)intakeError('模型列表读取失败：'+result.modelsError)}catch(e){intakeError(e.message)}finally{state.intake.loading=false}
+  try{const response=await fetch('studio-ingest?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'扫描失败');const result=body.result;state.intake.candidates=result.candidates||[];state.intake.ignored=result.ignored||[];state.intake.ignoredEntries=result.ignoredEntries||[];state.intake.needsProcessing=result.needsProcessing||[];state.intake.rootFiles=result.rootFiles||[];state.intake.unmatched=result.unmatched||[];state.intake.jobs=result.jobs||[];state.intake.models=result.models||[];state.intake.loaded=true;const valid=new Set(state.intake.candidates.map(item=>item.path));for(const p of [...state.intake.selected])if(!valid.has(p))state.intake.selected.delete(p);if(!state.intake.modelInitialized){state.intake.model=result.defaultModel?result.defaultModel.provider+'::'+result.defaultModel.model:'';state.intake.modelInitialized=true}renderIntakeModel();renderCandidates();renderIgnored();renderNeeds();renderJobs();if(state.intake.rootFiles.length)intakeError(`根目录有 ${state.intake.rootFiles.length} 个草稿被排除；正式笔记请移动到【主题】等目录。`,'info');if(result.modelsError)intakeError('模型列表读取失败：'+result.modelsError)}catch(e){intakeError(e.message)}finally{state.intake.loading=false}
 }
 async function intakeAction(action,payload){
   intakeError('');try{const response=await fetch('studio-ingest',{method:'POST',headers:{'content-type':'application/json','x-wiki-studio-token':studioToken()},body:JSON.stringify({action,payload})});const body=await response.json();if(!body.ok)throw new Error(body.error||'操作失败');state.intake.jobs=body.result.jobs||[];renderJobs();if(action==='start'){state.intake.selected.clear();syncSelectionUI();intakeError(`已启动 ${body.result.actionResult.total} 个文件的摄入，进度会在这里持续更新。`,'info')}else if(action==='clear'){intakeError('已清理结束的任务。','info')}return body.result.actionResult}catch(e){intakeError(e.message);throw e}
@@ -992,6 +1009,7 @@ $('intake-query').addEventListener('input',event=>{state.intake.query=event.targ
 $('intake-filter').addEventListener('change',event=>{state.intake.filter=event.target.value;renderCandidates()})
 $('intake-reprocess').addEventListener('change',event=>{state.intake.allowReprocess=event.target.checked;if(!state.intake.allowReprocess){for(const item of state.intake.candidates){if(item.processed)state.intake.selected.delete(item.path)}}renderCandidates()})
 $('intake-all').addEventListener('click',()=>{const items=filteredCandidates().filter(selectable),all=items.length&&items.every(item=>state.intake.selected.has(item.path));for(const item of items){if(all)state.intake.selected.delete(item.path);else state.intake.selected.add(item.path)}syncSelectionUI()})
+$('intake-ignore').addEventListener('click',async()=>{const paths=[...state.intake.selected];if(!paths.length){intakeError('先勾选要忽略的文件','info');return}for(const p of paths){const r=await dshApi('addIngestIgnore',{path:p});if(!r.ok){intakeError('忽略失败：'+r.error);return}}state.intake.selected.clear();toast(`已加入临时忽略列表：${paths.length} 个文件。`,'ok');await loadIntake(true)})
 $('intake-model').addEventListener('change',event=>{state.intake.model=event.target.value})
 $('intake-start').addEventListener('click',async()=>{const sources=[...state.intake.selected];if(!sources.length){intakeError('先勾选至少一个文本文件');return}if(sources.length>20&&!window.confirm(`本次选择了 ${sources.length} 个文件，超过默认单批 20 个。确认全部摄入？`))return;state.intake.starting=true;syncSelectionUI();const parts=state.intake.model?state.intake.model.split('::'):[];try{await intakeAction('start',{sources,provider:parts[0]||undefined,model:parts[1]||undefined,all:sources.length>20||undefined})}catch{}finally{state.intake.starting=false;syncSelectionUI()}})
 $('intake-scan').addEventListener('click',()=>loadIntake(true))
@@ -2215,16 +2233,21 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     var pop = node('div', 'ri-pop'); pop.innerHTML = reviewDetailHtml(item); box.append(pop)
     // 操作按钮
     var act = node('div', 'settings-actions')
+    var aiButton = null
+    if (!ai && (mode === 'pending' || mode === 'deferred')) {
+      aiButton = node('button', 'btn', '生成 AI 解读')
+      aiButton.addEventListener('click', function () { requestReviewInsights([item.id], aiButton) })
+    }
     if (mode === 'pending') {
       var ok = node('button', 'btn primary', '接受'); ok.addEventListener('click', function () { doReviewAction(item, 'reviewAccept', {}, box) })
       var no = node('button', 'btn', '驳回'); no.addEventListener('click', function () { askRejectReason(function (reason) { doReviewAction(item, 'reviewReject', { reason: reason }, box) }) })
       var df = node('button', 'btn', '延后'); df.addEventListener('click', function () { doReviewAction(item, 'reviewDefer', {}, box) })
-      act.append(ok, no, df)
+      act.append(ok, no, df); if (aiButton) act.append(aiButton)
     } else if (mode === 'deferred') {
       var rs = node('button', 'btn primary', '恢复待处理'); rs.addEventListener('click', function () { doReviewAction(item, 'reviewResume', {}, box) })
       var ok2 = node('button', 'btn', '接受'); ok2.addEventListener('click', function () { doReviewAction(item, 'reviewAccept', {}, box) })
       var no2 = node('button', 'btn', '驳回'); no2.addEventListener('click', function () { askRejectReason(function (reason) { doReviewAction(item, 'reviewReject', { reason: reason }, box) }) })
-      act.append(rs, ok2, no2)
+      act.append(rs, ok2, no2); if (aiButton) act.append(aiButton)
     }
     if (act.children.length) box.append(act)
     return box
@@ -2331,6 +2354,23 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     if (sentinel) { manageSentinelObserver.disconnect(); manageSentinelObserver.observe(sentinel) }
   }
 
+  async function requestReviewInsights(ids, button) {
+    var unique = Array.from(new Set(ids || [])).filter(function (id) { return !state.manage.insightRequested.has(id) })
+    if (!unique.length) { toast('这些条目已有解读或正在生成。', 'info'); return }
+    unique.forEach(function (id) { state.manage.insightRequested.add(id) })
+    if (button) { button.disabled = true; button.textContent = '生成中…' }
+    try {
+      var r = await dshApi('reviewInsights', { ids: unique })
+      if (!r.ok) throw new Error(r.error || '提交失败')
+      ensureInsightPolling()
+      toast('已提交 AI 解读，生成后自动回填。', 'info')
+    } catch (e) {
+      unique.forEach(function (id) { state.manage.insightRequested.delete(id) })
+      if (button) { button.disabled = false; button.textContent = '生成 AI 解读' }
+      toast('AI 解读失败：' + e.message, 'err')
+    }
+  }
+
   function ensureInsightPolling() {
     var m = state.manage
     if (m.insightTimer) return
@@ -2405,6 +2445,11 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     else if (window.confirm('确认对所选 ' + ids.length + ' 条执行「' + label + '」？')) doIt(null)
   }
 
+  $('review-ai-page').addEventListener('click', function () {
+    var page = state.manage.pages[state.manage.tab]
+    if (!page || !page.items.length) { toast('当前页没有可解读的条目。', 'info'); return }
+    requestReviewInsights(page.items.filter(function (item) { return !item.insight }).slice(0, 10).map(function (item) { return item.id }), this)
+  })
   $('review-multi').addEventListener('click', function () {
     state.manage.multi = !state.manage.multi
     if (!state.manage.multi) state.manage.selected.clear()

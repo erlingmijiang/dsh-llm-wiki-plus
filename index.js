@@ -1596,6 +1596,8 @@ export function apply(ctx) {
 
   // 启动即做一次结构对账并监听 notes；不包含任何 LLM 调用。
   void ensureNotesWatcher(ctx, lifecycle).catch((error) => console.warn('[dsh-llm-wiki-plus] watcher 启动失败：', error.message))
+  // 首次摘要预热；之后首页直接读内存缓存，过期后后台刷新，不阻塞其他页面。
+  setTimeout(() => { computeStudioSummary(ctx).catch(() => {}) }, 1200)
 
   // logger 不在 inject 里，用 console 兜底
   try { ctx.logger?.info?.('[dsh-llm-wiki-plus] 已挂载') } catch { console.log('[dsh-llm-wiki-plus] 已挂载') }
@@ -1643,7 +1645,7 @@ async function computeGraphPayload(ctx, payload = {}) {
       degree.set(c.o, (degree.get(c.o) ?? 0) + 1)
     }
   }
-  const cap = Math.max(50, Math.min(3000, Number(payload.maxNodes || readSettings().graphMaxNodes) || 400))
+  const cap = Math.max(50, Math.min(12000, Number(payload.maxNodes || readSettings().graphMaxNodes) || 400))
   let nodeList = [...g.nodes.values()].map((n) => ({
     id: n.id,
     canonical: n.canonical,
@@ -1747,17 +1749,37 @@ async function computeNodeDetail(ctx, id) {
   }
 }
 
+function ingestIgnoreFile(vault) { return path.join(vault, '.wiki', 'ingest-ignore.json') }
+function readIngestIgnores(vault) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(ingestIgnoreFile(vault), 'utf8'))
+    return Array.isArray(raw) ? raw.filter((item) => item && typeof item.path === 'string') : []
+  } catch { return [] }
+}
+function writeIngestIgnores(vault, entries) {
+  const file = ingestIgnoreFile(vault)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(entries, null, 2) + '\n', 'utf8')
+}
+
 async function studioIntakePayload(ctx, { jobsOnly = false } = {}) {
   const vault = requireVault(ctx)
   const jobs = jobQueueFor(ctx, vault).list()
   const slots = ingestSlots()
   if (jobsOnly) return { jobs, slots }
   const intake = listIntakeCandidates(vault)
+  const ignoredEntries = readIngestIgnores(vault)
+  const ignoredSet = new Set(ignoredEntries.map((item) => item.path))
+  const ignored = (intake.candidates || []).filter((item) => ignoredSet.has(item.path))
+  const candidates = (intake.candidates || []).filter((item) => !ignoredSet.has(item.path))
   let models = []
   let modelsError = null
   try { models = await listAvailableModels(ctx) } catch (err) { modelsError = err.message }
   return {
     ...intake,
+    candidates,
+    ignored,
+    ignoredEntries,
     jobs,
     slots,
     models,
@@ -1777,9 +1799,33 @@ async function studioSettingsPayload(ctx) {
   return { settings: readSettings(), models, modelsError }
 }
 
-async function computeStudioSummary(ctx, { writeIndex = false } = {}) {
+async function computeStudioSummary(ctx, { writeIndex = false, force = false } = {}) {
   const vault = requireVault(ctx)
   const lifecycle = globalThis.__dshLlmWikiPlusLifecycle ??= { disposers: [] }
+  const cached = lifecycle.studioSummary
+  if (!writeIndex && !force && cached?.vault === vault) {
+    if (!cached.refreshing && Date.now() - cached.at > 15000) {
+      cached.refreshing = true
+      setTimeout(() => {
+        computeStudioSummary(ctx, { force: true })
+          .catch(() => {})
+          .finally(() => { cached.refreshing = false })
+      }, 0)
+    }
+    return cached.data
+  }
+  if (!writeIndex && !force) {
+    try {
+      const disk = JSON.parse(fs.readFileSync(path.join(vault, '.wiki', 'studio-summary-cache.json'), 'utf8'))
+      if (disk?.vault === vault && disk?.notes && disk?.health) {
+        lifecycle.studioSummary = { vault, at: Date.parse(disk.generatedAt) || 0, data: disk, refreshing: true }
+        setTimeout(() => {
+          computeStudioSummary(ctx, { force: true }).catch(() => {}).finally(() => { lifecycle.studioSummary.refreshing = false })
+        }, 0)
+        return disk
+      }
+    } catch { /* 首次没有磁盘缓存 */ }
+  }
   await ensureNotesWatcher(ctx, lifecycle)
   if (writeIndex) ensureVault(vault)
   const wiki = writeIndex ? openVault(vault, { autoInit: true }) : new Wiki(vault)
@@ -1873,7 +1919,7 @@ async function computeStudioSummary(ctx, { writeIndex = false } = {}) {
       detail: `孤岛/缺页/无证据/未用关系/空类/0 断言源；bad ${kh.gaps.bySeverity.bad} · warn ${kh.gaps.bySeverity.warn} · info ${kh.gaps.bySeverity.info}`,
     },
   ]
-  return {
+  const data = {
     vault,
     generatedAt: now,
     legacy: !present,
@@ -1914,6 +1960,17 @@ async function computeStudioSummary(ctx, { writeIndex = false } = {}) {
       { key: 'dot', label: '.wiki/', path: wiki.P.dot, exists: fs.existsSync(wiki.P.dot), role: '断言、本体、索引、队列与审阅记录' },
     ],
   }
+  if (!writeIndex) {
+    lifecycle.studioSummary = { vault, at: Date.now(), data, refreshing: false }
+    try {
+      const cacheFile = path.join(vault, '.wiki', 'studio-summary-cache.json')
+      fs.mkdirSync(path.dirname(cacheFile), { recursive: true })
+      const tmp = cacheFile + '.tmp'
+      fs.writeFileSync(tmp, JSON.stringify(data), 'utf8')
+      fs.renameSync(tmp, cacheFile)
+    } catch { /* 缓存写失败不影响首页 */ }
+  }
+  return data
 }
 
 /** 审阅批量解读的后台队列状态（内存，不落盘）。 */
@@ -2452,7 +2509,7 @@ export async function handleApi(ctx, action, payload) {
       }
     }
     case 'getStudioSummary': {
-      return computeStudioSummary(ctx)
+      return computeStudioSummary(ctx, { force: payload?.force === true })
     }
     case 'scanNotes': {
       return computeStudioSummary(ctx, { writeIndex: true })
@@ -2479,6 +2536,27 @@ export async function handleApi(ctx, action, payload) {
       writePluginConfig({ settings: merged })
       await ensureNotesWatcher(ctx, globalThis.__dshLlmWikiPlusLifecycle)
       return merged
+    }
+    case 'getIngestIgnores': {
+      const vault = requireVault(ctx)
+      return { ignored: readIngestIgnores(vault) }
+    }
+    case 'addIngestIgnore': {
+      const vault = requireVault(ctx)
+      const target = String(payload?.path ?? '').trim()
+      if (!target) throw new Error('忽略文件必须提供 path')
+      const entries = readIngestIgnores(vault).filter((item) => item.path !== target)
+      entries.push({ path: target, reason: String(payload?.reason ?? 'manual').slice(0, 200), addedAt: new Date().toISOString() })
+      writeIngestIgnores(vault, entries)
+      return { ignored: entries }
+    }
+    case 'removeIngestIgnore': {
+      const vault = requireVault(ctx)
+      const target = String(payload?.path ?? '').trim()
+      if (!target) throw new Error('移除忽略文件必须提供 path')
+      const entries = readIngestIgnores(vault).filter((item) => item.path !== target)
+      writeIngestIgnores(vault, entries)
+      return { ignored: entries }
     }
     case 'syncNote': {
       const vault = requireVault(ctx)
