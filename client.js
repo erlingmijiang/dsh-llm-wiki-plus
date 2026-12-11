@@ -260,9 +260,7 @@
         var _sel = useState({}), selected = _sel[0], setSelected = _sel[1]
         var _j = useState([]), jobs = _j[0], setJobs = _j[1]
         var _m = useState([]), models = _m[0], setModels = _m[1]
-        var _sm = useState((props.settings && props.settings.defaultModel)
-          ? props.settings.defaultModel.provider + '::' + props.settings.defaultModel.model
-          : ''), model = _sm[0], setModel = _sm[1]
+        var _sm = useState(''), model = _sm[0], setModel = _sm[1]
         var _l = useState(false), loading = _l[0], setLoading = _l[1]
         var _e = useState(''), err = _e[0], setErr = _e[1]
         var _ptr = useState(''), ptr = _ptr[0], setPtr = _ptr[1]
@@ -288,11 +286,6 @@
           return function () { clearInterval(t) }
         }, [])
 
-        useEffect(function () {
-          var dm = props.settings && props.settings.defaultModel
-          if (!dm || !dm.provider || !dm.model) return
-          setModel(function (cur) { return cur || (dm.provider + '::' + dm.model) })
-        }, [props.settings])
         var toggle = function (p) {
           setSelected(function (cur) { var n = Object.assign({}, cur); if (n[p]) delete n[p]; else n[p] = true; return n })
         }
@@ -300,6 +293,7 @@
         var chosen = Object.keys(selected)
         var start = function () {
           if (!chosen.length) { setErr('先勾选至少一个源文件'); return }
+          if (!model) { setErr('请选择本次摄入使用的模型'); return }
           if (chosen.length > 20 && !window.confirm('本次选择了 ' + chosen.length + ' 个文件，超过默认单批 20 个。确认全部摄入？')) return
           setErr('')
           var parts = model ? model.split('::') : []
@@ -333,7 +327,7 @@
             h('span', { key: 'n', style: { fontSize: 12, color: MUTED } }, sources.length + ' 个源 · 已选 ' + chosen.length),
             h('span', { key: 'sp', style: { flex: 1 } }),
             h('select', { key: 'model', value: model, onChange: function (e) { setModel(e.target.value) }, style: { padding: '6px 10px', borderRadius: 7, border: '1px solid ' + BORDER } }, [
-              h('option', { key: '', value: '' }, '跟随设置默认模型'),
+              h('option', { key: '', value: '' }, '请选择本次摄入模型'),
               models.map(function (m, i) { return h('option', { key: i, value: m.provider + '::' + m.model }, m.providerName + ' / ' + m.name) }),
             ]),
             h('button', { key: 'go', onClick: start, disabled: !chosen.length, style: btn('primary', !chosen.length) }, '开始批量摄入'),
@@ -379,7 +373,7 @@
                     h('div', { key: 'h', style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 } }, [
                       h('span', { key: 's', style: { color: statusColor, fontWeight: 600 } }, job.status === 'running' ? '运行中' : job.status === 'completed' ? '已完成' : job.status === 'completed_with_errors' ? '部分失败' : job.status === 'queued' ? '排队中' : job.status),
                       h('span', { key: 'n', style: { color: MUTED } }, (job.done + job.skipped) + '/' + job.total),
-                      h('span', { key: 'm', style: { marginLeft: 'auto', color: MUTED, fontSize: 11 } }, (job.model || '默认模型')),
+                      h('span', { key: 'm', style: { marginLeft: 'auto', color: MUTED, fontSize: 11 } }, (job.model || '未指定模型')),
                     ]),
                     h('div', { key: 'bar', style: { height: 6, background: '#eef2f7', borderRadius: 99, margin: '8px 0', overflow: 'hidden' } },
                       h('div', { style: { width: pct + '%', height: '100%', background: statusColor, transition: 'width .3s' } })
@@ -761,14 +755,7 @@
         var _s = useState(props.settings || {}), form = _s[0], setForm = _s[1]
         var _m = useState(''), msg = _m[0], setMsg = _m[1]
         var _e = useState(''), err = _e[0], setErr = _e[1]
-        var _mo = useState([]), models = _mo[0], setModels = _mo[1]
-        useEffect(function () {
-          api('listModels').then(function (r) { if (r.ok) setModels(r.result.models || []) })
-        }, [])
         useEffect(function () { if (props.settings) setForm(props.settings) }, [props.settings])
-        var modelValue = form.defaultModel && form.defaultModel.provider && form.defaultModel.model
-          ? form.defaultModel.provider + '::' + form.defaultModel.model
-          : ''
         var set = function (k, v) { setForm(Object.assign({}, form, { [k]: v })) }
         var save = function () {
           setErr(''); setMsg('保存中…')
@@ -818,25 +805,7 @@
             h('div', { key: 'd', style: { fontSize: 12.5, color: MUTED, lineHeight: 1.85 } },
               '节点标签开关、节点上限、类型筛选和搜索都在「图谱」页打开后的浏览器页面里调整，不在这里配置。页面地址固定为 /__dsh-llm-wiki/graph，只要 DSH 在运行就能打开。'),
           ]),
-          h('div', { key: 'sec3', style: { fontWeight: 650, margin: '14px 0 8px' } }, '摄入：模型与并发'),
-          h('div', { key: 'model', style: card({ marginBottom: 10 }) }, [
-            h('div', { key: 'l', style: { fontWeight: 600, fontSize: 13.5, marginBottom: 6 } }, '默认摄入模型'),
-            h('select', {
-              key: 's', value: modelValue,
-              onChange: function (e) {
-                var v = e.target.value
-                if (!v) { set('defaultModel', null); return }
-                var parts = v.split('::')
-                set('defaultModel', { provider: parts[0], model: parts[1] })
-              },
-              style: { width: '100%', padding: '8px 10px', borderRadius: 7, border: '1px solid ' + BORDER },
-            }, [
-              h('option', { key: '', value: '' }, '跟随 DSH 默认模型'),
-            ].concat(models.map(function (m, i) {
-              return h('option', { key: i, value: m.provider + '::' + m.model }, m.providerName + ' / ' + m.name)
-            }))),
-            h('div', { key: 'd', style: { fontSize: 12, color: MUTED, marginTop: 4 } }, '摄入页会预选这个模型；工具调用时显式传 provider/model 可以临时覆盖。'),
-          ]),
+          h('div', { key: 'sec3', style: { fontWeight: 650, margin: '14px 0 8px' } }, '摄入：并发'),
           h('div', { key: 'conc', style: card({ marginBottom: 10 }) }, [
             h('div', { key: 'l', style: { fontWeight: 600, fontSize: 13.5, marginBottom: 6 } }, '同时进行的摄入数'),
             h('select', {
@@ -1000,7 +969,7 @@
           return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm' + (sec % 60) + 's'
         }
         function modelText(job) {
-          return job.provider && job.model ? job.provider + ' / ' + job.model : 'DSH 默认模型'
+          return job.provider && job.model ? job.provider + ' / ' + job.model : '未指定模型'
         }
         function cancelJob(job) {
           api('cancelIngestJob', { id: job.id }).then(poll).catch(function () { /* ignore */ })

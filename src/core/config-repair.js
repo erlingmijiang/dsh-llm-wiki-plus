@@ -8,7 +8,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   graphMaxNodes: 400,
   autoRenderAfterIngest: true,
   reviewLimit: 10,
-  defaultModel: null,             // { provider, model } | null
   maxIngestConcurrency: 1,
   watchNotes: true,
   autoIngestOnSave: false,
@@ -63,7 +62,8 @@ export function normalizeSettings(input = {}) {
   s.graphMaxNodes = clampInt(s.graphMaxNodes, 50, 3000, 400)
   s.reviewLimit = clampInt(s.reviewLimit, 1, 100, 10)
   s.maxIngestConcurrency = clampInt(s.maxIngestConcurrency, 1, 3, 1)
-  s.defaultModel = normalizeModel(s.defaultModel)
+  // 模型必须按单次操作选择；不再保留插件级默认模型。
+  delete s.defaultModel
   const freshBefore = JSON.stringify(s.freshnessDefaults ?? null)
   s.freshnessDefaults = normalizeFreshness(s.freshnessDefaults)
   if (freshBefore !== JSON.stringify(s.freshnessDefaults)) changes.push('freshnessDefaults 越界或缺失，已归一化')

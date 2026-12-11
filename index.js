@@ -55,7 +55,7 @@ import {
 import { deriveRelations } from './src/core/relation-rules.js'
 import { normalizeSettings, SETTINGS_KEYS } from './src/core/config-repair.js'
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { listSourceFiles, findEvidenceSource } from './src/core/source-layout.js'
 import { pagePathForEntity } from './src/core/page-path.js'
 import { listIntakeCandidates, validateIntakeSources } from './src/core/intake-candidates.js'
@@ -112,7 +112,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 export const name = 'dsh-llm-wiki-plus'
-export const inject = ['tools', 'webServer', 'llm', 'systemPrompt', 'clientModules', 'subprocess', 'web', 'credentials']
+export const inject = ['tools', 'webServer', 'llm', 'systemPrompt', 'clientModules', 'subprocess', 'web', 'credentials', 'agentPresets']
 
 const TOOL_NAMESPACE = 'wiki'
 
@@ -161,7 +161,6 @@ const DEFAULT_SETTINGS = Object.freeze({
   graphMaxNodes: 400,
   autoRenderAfterIngest: true,
   reviewLimit: 10,
-  defaultModel: null,             // { provider, model } | null
   maxIngestConcurrency: 1,        // 1–3，全局摄入并发
   watchNotes: true,               // 只做结构对账/dirty，不自动调用 LLM
   autoIngestOnSave: false,        // 默认关；显式开启后才保存即摄入
@@ -173,10 +172,9 @@ function readSettings() {
   return normalizeSettings({ ...DEFAULT_SETTINGS, ...cur }).settings
 }
 
-/** 设置里的默认摄入模型；没设就返回 null（交给 DSH 默认）。 */
+/** 旧的插件级默认模型已移除；每次操作必须显式选择模型。 */
 function defaultModelFor() {
-  const m = readSettings().defaultModel
-  return m && m.provider && m.model ? { provider: m.provider, model: m.model } : null
+  return null
 }
 
 /** 单次调用优先用显式模型，否则回落到设置里的默认模型。 */
@@ -322,6 +320,45 @@ export function apply(ctx) {
   setTimeout(() => { resumeResearchQueue(ctx) }, 2500)
   for (const dispose of lifecycle.disposers.splice(0)) {
     try { dispose() } catch { /* 忽略旧实例清理失败 */ }
+  }
+
+  // 选中「LLM Wiki 管家」的新会话：不需要用户先发言，由 Host 唤醒第一轮。
+  // 只处理 startup；resume/restart 不重复注入。dsh-master 的总管预设完全不触碰。
+  try {
+    ctx.on('agent/created', ({ agent, source }) => {
+      if (source !== 'startup') return
+      let preset = null
+      try { preset = ctx.agentPresets?.presetForSession?.(agent.session) ?? null } catch { /* 旧 DSH */ }
+      if (preset !== 'llm-wiki-steward') return
+      const key = `llm-wiki-steward-boot:${agent.id}`
+      if (lifecycle.bootedSessions?.has(key)) return
+      lifecycle.bootedSessions ??= new Set()
+      lifecycle.bootedSessions.add(key)
+      setTimeout(() => {
+        try {
+          agent.followup({
+            id: randomUUID(),
+            role: 'user',
+            source: { kind: 'user' },
+            content: [{
+              type: 'text',
+              text: [
+                '【LLM Wiki 管家启动】不需要用户再发第一句话，请现在开始首次使用流程：',
+                '1. 只读检查当前工作区、notes/、.wiki/profile.json、.wiki/ontology.yaml，判断是新库、旧库还是已有库。',
+                '2. 如果没有 Profile，先用 3 个问题确认领域、用途和材料类型，再给 Profile 草案；不要直接写盘。',
+                '3. 如果已有 Profile，用一句话汇报库状态，并给三个下一步。',
+                '4. 不自动研究、不写断言、不改本体；本体与断言变更仍走人工确认。',
+                '5. 用中文，先结论后步骤，不要复述这段启动文本。',
+              ].join('\n'),
+            }],
+          })
+        } catch (error) {
+          console.warn('[dsh-llm-wiki-plus] 管家启动失败：', error?.message ?? error)
+        }
+      }, 350)
+    })
+  } catch (error) {
+    console.warn('[dsh-llm-wiki-plus] 注册 agent/created 失败：', error?.message ?? error)
   }
 
   // 提前取出服务，避免 HTTP 请求时 ctx 的 inject 作用域已过期
@@ -1218,7 +1255,7 @@ export function apply(ctx) {
 
   lifecycle.disposers.push(toolsService.register({
     name: 'wiki_config',
-    description: '插件配置读写与修复。get 查看；set 改白名单字段（searchOpenMode/graph*/reviewLimit/defaultModel/maxIngestConcurrency/agentEnabled、库列表）；repair 修重复库项、活动库不在列表、越界数值。',
+    description: '插件配置读写与修复。get 查看；set 改白名单字段（searchOpenMode/graph*/reviewLimit/maxIngestConcurrency/agentEnabled、库列表）；repair 修重复库项、活动库不在列表、越界数值。模型按单次操作选择，不设插件级默认模型。',
     parameters: {
       type: 'object',
       properties: {
@@ -1762,6 +1799,70 @@ function writeIngestIgnores(vault, entries) {
   fs.writeFileSync(file, JSON.stringify(entries, null, 2) + '\n', 'utf8')
 }
 
+async function enrichReviewDisplay(vault, items) {
+  if (!Array.isArray(items) || !items.length) return items
+  try {
+    const wiki = new Wiki(vault)
+    const claims = await wiki.allClaims()
+    const claimById = new Map(claims.map((claim) => [claim.id, claim]))
+    const entities = wiki.entities()
+    const entityById = new Map((Array.isArray(entities) ? entities : []).map((entity) => [entity.id, entity]))
+    const label = (value) => {
+      if (typeof value !== 'string') return String(value ?? '')
+      return entityById.get(value)?.canonical || value
+    }
+    for (const item of items) {
+      if (item?.kind !== 'claim_update') continue
+      const p = item.payload || {}
+      const claim = claimById.get(p.newClaim) || (p.claim && (p.claim.s || p.claim.p) ? p.claim : null)
+      if (!claim) continue
+      const duplicateIds = Array.isArray(p.duplicates) ? p.duplicates : []
+      const duplicates = duplicateIds.map((id) => claimById.get(id)).filter(Boolean)
+      const isDuplicate = duplicates.length > 0 && !p.op
+      const subject = label(claim.s)
+      const predicate = String(claim.p || '')
+      const predicateLabel = ({
+        uses: '使用',
+        depends_on: '依赖',
+        related_to: '相关',
+        part_of: '属于',
+        is_a: '是一种',
+        causes: '导致',
+        contradicts: '冲突于',
+      })[predicate] || predicate
+      const object = label(claim.o)
+      const evidenceCount = (c) => Array.isArray(c?.ev) ? c.ev.length : (Array.isArray(c?.evidence) ? c.evidence.length : 0)
+      const summary = {
+        subject,
+        predicate,
+        predicateLabel,
+        object,
+        claimId: claim.id,
+        confidence: claim.conf ?? null,
+        assertedAt: claim.t?.asserted_at ?? null,
+        evidenceCount: evidenceCount(claim),
+        duplicates: duplicates.map((c) => ({
+          id: c.id,
+          object: label(c.o),
+          confidence: c.conf ?? null,
+          assertedAt: c.t?.asserted_at ?? null,
+          evidenceCount: evidenceCount(c),
+        })),
+      }
+      item.display = summary
+      if (isDuplicate) {
+        item.title = `重复关系：${subject} —${predicateLabel}→ ${object}`
+        item.display.what = `这条提案想把「${subject} —${predicateLabel}→ ${object}」这条关系去重/更新。当前提案没有额外的限定条件、置信度和证据说明，系统只知道它和已有关系重复。`
+        item.display.why = `库中已经存在一条相同关系。系统把新记录和重复记录都列出来，等你决定保留哪一条。`
+        item.display.how = summary.evidenceCount === 0 && duplicates.every((c) => evidenceCount(c) === 0)
+          ? '两条记录目前都没有证据。建议先「延后」，补上来源或证据后再裁决；不要直接接受一条没有依据的关系。'
+          : '先对照两条记录的「证据数 / 置信度 / 成立时间」，优先保留证据更完整的一条；另一条可驳回或延后，不建议盲目接受。'
+      }
+    }
+  } catch { /* 展示增强失败时仍回原始条目，不阻断审阅 */ }
+  return items
+}
+
 async function studioIntakePayload(ctx, { jobsOnly = false } = {}) {
   const vault = requireVault(ctx)
   const jobs = jobQueueFor(ctx, vault).list()
@@ -1784,7 +1885,6 @@ async function studioIntakePayload(ctx, { jobsOnly = false } = {}) {
     slots,
     models,
     modelsError,
-    defaultModel: readSettings().defaultModel,
   }
 }
 
@@ -2985,20 +3085,21 @@ export async function handleApi(ctx, action, payload) {
       if (payload.view === 'all') {
         const items = await allItems(vault)
         return {
-          pending: attachCached(items.filter((i) => i.status === 'pending')),
-          deferred: attachCached(items.filter((i) => i.status === 'deferred')),
-          resolved: items.filter((i) => i.status === 'accepted' || i.status === 'rejected'),
+          pending: attachCached(await enrichReviewDisplay(vault, items.filter((i) => i.status === 'pending'))),
+          deferred: attachCached(await enrichReviewDisplay(vault, items.filter((i) => i.status === 'deferred'))),
+          resolved: await enrichReviewDisplay(vault, items.filter((i) => i.status === 'accepted' || i.status === 'rejected')),
         }
       }
-      return { items: attachCached(await pendingItems(vault, { limit: payload.limit ?? 20 })) }
+      return { items: attachCached(await enrichReviewDisplay(vault, await pendingItems(vault, { limit: payload.limit ?? 20 }))) }
     }
     case 'reviewPage': {
       // 管理页滚动懒加载：一次只回 10 条 + 三个页签总数；解读只附缓存。
       const vault = requireVault(ctx)
       const page = await pageReviewItems(vault, payload.tab, { offset: payload.offset, limit: payload.limit })
+      const displayItems = await enrichReviewDisplay(vault, page.items)
       const enriched = payload.insights === false
-        ? page.items
-        : page.items.map((item) => {
+        ? displayItems
+        : displayItems.map((item) => {
           const insight = readReviewInsight(vault, item)
           return insight ? { ...item, insight } : item
         })
@@ -3009,6 +3110,8 @@ export async function handleApi(ctx, action, payload) {
       const vault = requireVault(ctx)
       if (!ctx.llm) return reviewInsightState()
       const ids = [...new Set((Array.isArray(payload.ids) ? payload.ids : []).filter(Boolean))].slice(0, 10)
+      const model = pickModel(payload)
+      if (!model) return { ...reviewInsightState(), error: '请选择 AI 解读使用的模型' }
       const lifecycle = globalThis.__dshLlmWikiPlusLifecycle ??= { disposers: [] }
       const state = lifecycle.reviewInsight ??= { running: false, queue: [], done: 0, failed: 0, current: null, startedAt: null, finishedAt: null }
       for (const id of ids) if (!state.queue.includes(id)) state.queue.push(id)
@@ -3018,7 +3121,6 @@ export async function handleApi(ctx, action, payload) {
         state.finishedAt = null
         ;(async () => {
           const wiki = new Wiki(vault)
-          const model = defaultModelFor()
           const chat = makeChatLlm(ctx, { model, purpose: 'wiki-review-insight' })
           try {
             while (state.queue.length) {

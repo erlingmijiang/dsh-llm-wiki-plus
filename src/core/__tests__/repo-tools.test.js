@@ -92,9 +92,9 @@ test('config-repair：settings 只收白名单字段', () => {
   const { rejected } = sanitizeSettingsPatch({ graphMaxNodes: 500, secret: 'x' })
   assert.deepEqual(rejected, ['secret'])
   const { settings } = normalizeSettings({ defaultModel: { provider: 'p', model: 'm' } })
-  assert.deepEqual(settings.defaultModel, { provider: 'p', model: 'm' })
+  assert.equal(settings.defaultModel, undefined)
   const bad = normalizeSettings({ defaultModel: { provider: 'p' } }).settings
-  assert.equal(bad.defaultModel, null)
+  assert.equal(bad.defaultModel, undefined)
 })
 
 test('lint：报出无证据断言、缺页、索引缺失、本体外谓词', async () => {  const { dir: vault, wiki } = makeVault('lint')

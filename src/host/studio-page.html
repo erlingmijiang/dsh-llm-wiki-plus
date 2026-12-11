@@ -306,7 +306,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
   </section>
   <section class="view" id="view-health">
     <div class="section card"><h2>同步健康</h2><p class="sub">watcher 只更新笔记结构索引；语义同步由你手动发起。changeset、seq 与 render-stale 在这里可见。</p><div class="health" id="health-list"></div>
-      <div class="settings-actions"><button class="btn primary" id="sync-dirty">同步全部待同步笔记</button><span class="muted" id="sync-hint" style="font-size:12px;align-self:center"></span><button class="btn" id="changes-refresh">刷新变更记录</button></div>
+      <div class="settings-actions"><select class="select" id="sync-model" title="同步使用的模型" style="max-width:240px"><option value="">选择同步模型</option></select><button class="btn primary" id="sync-dirty">同步全部待同步笔记</button><span class="muted" id="sync-hint" style="font-size:12px;align-self:center"></span><button class="btn" id="changes-refresh">刷新变更记录</button></div>
       <div class="sync-progress" id="sync-progress" hidden><div class="sync-bar"><span id="sync-bar-fill"></span></div><div class="sync-meta" id="sync-meta"></div></div>
       <div class="settings-status" id="sync-status"></div><div id="version-summary" class="settings-current"></div><div class="kh-list" id="changes-list"></div>
     </div>
@@ -593,7 +593,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
     <div class="settings-grid">
       <div class="card"><h2 style="margin:0 0 4px;font-size:16px">审阅队列</h2><p class="sub" id="review-sub">加载中…</p>
         <div class="review-tabs" id="review-tabs"><button data-rtab="pending" class="active">待处理</button><button data-rtab="deferred">已延后</button><button data-rtab="resolved">已处理</button></div>
-        <div class="review-toolbar" id="review-toolbar"><button class="btn" id="review-multi">多选</button><button class="btn" id="review-ai-page">生成本页 AI 解读</button><span class="muted" id="review-selected-hint" style="font-size:12px"></span><span style="flex:1"></span><button class="btn primary" id="review-accept-many" hidden>接受所选</button><button class="btn" id="review-reject-many" hidden>驳回所选</button><button class="btn" id="review-defer-many" hidden>延后所选</button></div>
+        <div class="review-toolbar" id="review-toolbar"><button class="btn" id="review-multi">多选</button><label class="check" style="font-weight:500;font-size:12.5px;gap:5px"><input type="checkbox" id="review-ai-toggle"> AI 解读（自动 10 条）</label><select class="select" id="review-ai-model" title="AI 解读使用的模型" style="max-width:240px"><option value="">选择解读模型</option></select><span class="muted" id="review-selected-hint" style="font-size:12px"></span><span style="flex:1"></span><button class="btn primary" id="review-accept-many" hidden>接受所选</button><button class="btn" id="review-reject-many" hidden>驳回所选</button><button class="btn" id="review-defer-many" hidden>延后所选</button></div>
         <div id="review-list"></div>
         <div id="review-sentinel" style="height:1px"></div>
       </div>
@@ -611,7 +611,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
 </div>
 <script>
 const PROFILE_EDIT_CONFIRM_PHRASE = '我已知且确认修改本体规则所可能导致的潜在影响和风险'
-const state={data:null,view:'home',query:'',filter:'all',settings:{data:null,models:[],loading:false,saving:false,autoBound:false,autoTimer:null,pending:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],ignored:[],ignoredEntries:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
+const state={data:null,view:'home',query:'',filter:'all',syncModels:[],syncModel:'',settings:{data:null,models:[],loading:false,saving:false,autoBound:false,autoTimer:null,pending:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],ignored:[],ignoredEntries:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
 const $=id=>document.getElementById(id)
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild);return n}
@@ -740,8 +740,7 @@ async function loadNotesRules() {
         option.value = `${model.provider}|${model.model}`
         $('notes-rules-model').append(option)
       }
-      const fallback = configBody.ok ? configBody.result?.settings?.defaultModel : null
-      const saved = localStorage.getItem('llm-wiki-notes-rules-model') || (fallback ? `${fallback.provider}|${fallback.model}` : '')
+      const saved = localStorage.getItem('llm-wiki-notes-rules-model') || ''
       if (saved && [...$('notes-rules-model').options].some((option) => option.value === saved)) $('notes-rules-model').value = saved
     }
     $('notes-rules-status').textContent = profileBody.result.exists ? '' : '尚未完成知识库设定；保存规则前请先初始化。'
@@ -837,7 +836,7 @@ function renderKnowledge(){
 function intakeError(message,kind='error'){const box=$('intake-error');clear(box);if(message)box.append(notice(message,kind))}
 function filteredCandidates(){const q=state.intake.query.toLowerCase();return state.intake.candidates.filter(item=>(state.intake.filter==='all'||(state.intake.filter==='todo'?!item.processed:item.origin===state.intake.filter))&&(!q||item.path.toLowerCase().includes(q)))}
 function selectable(item){return !item.processed||state.intake.allowReprocess}
-function renderIntakeModel(){const select=clear($('intake-model'));const follow=node('option','','跟随设置默认模型');follow.value='';select.append(follow);for(const m of state.intake.models){const option=node('option','',`${m.providerName||m.provider} / ${m.name||m.model}`);option.value=m.provider+'::'+m.model;select.append(option)}select.value=state.intake.model;if(select.value!==state.intake.model)select.value='';state.intake.model=select.value}
+function renderIntakeModel(){const select=clear($('intake-model'));const placeholder=node('option','','请选择本次摄入模型');placeholder.value='';select.append(placeholder);for(const m of state.intake.models){const option=node('option','',`${m.providerName||m.provider} / ${m.name||m.model}`);option.value=m.provider+'::'+m.model;select.append(option)}select.value=state.intake.model;if(select.value!==state.intake.model)select.value='';state.intake.model=select.value}
 function syncSelectionUI(){
   const items=filteredCandidates()
   const byPath=new Map(state.intake.candidates.map(item=>[item.path,item]))
@@ -972,7 +971,7 @@ function updateJobCard(rec,job){
     (runningCount ? ` · 运行中 ${runningCount}` : '')
   const pct=jobPercent(job)
   rec.fill.style.width=pct+'%'
-  rec.pctEl.textContent=`${pct}% · ${job.model||'跟随默认模型'}`
+  rec.pctEl.textContent=`${pct}% · ${job.model||'未指定模型'}`
   const want=[]
   if(job.status==='running'||job.status==='queued')want.push(['取消','cancel'])
   if((job.items||[]).some(i=>i.status==='failed'))want.push(['重试失败项','retry'])
@@ -1000,7 +999,7 @@ async function loadIntake(force=false){
   if(state.intake.loading)return
   if(state.intake.loaded&&!force){renderCandidates();renderJobs();renderIntakeModel();return}
   state.intake.loading=true;intakeError('')
-  try{const response=await fetch('studio-ingest?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'扫描失败');const result=body.result;state.intake.candidates=result.candidates||[];state.intake.ignored=result.ignored||[];state.intake.ignoredEntries=result.ignoredEntries||[];state.intake.needsProcessing=result.needsProcessing||[];state.intake.rootFiles=result.rootFiles||[];state.intake.unmatched=result.unmatched||[];state.intake.jobs=result.jobs||[];state.intake.models=result.models||[];state.intake.loaded=true;const valid=new Set(state.intake.candidates.map(item=>item.path));for(const p of [...state.intake.selected])if(!valid.has(p))state.intake.selected.delete(p);if(!state.intake.modelInitialized){state.intake.model=result.defaultModel?result.defaultModel.provider+'::'+result.defaultModel.model:'';state.intake.modelInitialized=true}renderIntakeModel();renderCandidates();renderIgnored();renderNeeds();renderJobs();if(state.intake.rootFiles.length)intakeError(`根目录有 ${state.intake.rootFiles.length} 个草稿被排除；正式笔记请移动到【主题】等目录。`,'info');if(result.modelsError)intakeError('模型列表读取失败：'+result.modelsError)}catch(e){intakeError(e.message)}finally{state.intake.loading=false}
+  try{const response=await fetch('studio-ingest?token='+encodeURIComponent(studioToken()),{cache:'no-store'});const body=await response.json();if(!body.ok)throw new Error(body.error||'扫描失败');const result=body.result;state.intake.candidates=result.candidates||[];state.intake.ignored=result.ignored||[];state.intake.ignoredEntries=result.ignoredEntries||[];state.intake.needsProcessing=result.needsProcessing||[];state.intake.rootFiles=result.rootFiles||[];state.intake.unmatched=result.unmatched||[];state.intake.jobs=result.jobs||[];state.intake.models=result.models||[];state.intake.loaded=true;const valid=new Set(state.intake.candidates.map(item=>item.path));for(const p of [...state.intake.selected])if(!valid.has(p))state.intake.selected.delete(p);if(!state.intake.modelInitialized){state.intake.model='';state.intake.modelInitialized=true}renderIntakeModel();renderCandidates();renderIgnored();renderNeeds();renderJobs();if(state.intake.rootFiles.length)intakeError(`根目录有 ${state.intake.rootFiles.length} 个草稿被排除；正式笔记请移动到【主题】等目录。`,'info');if(result.modelsError)intakeError('模型列表读取失败：'+result.modelsError)}catch(e){intakeError(e.message)}finally{state.intake.loading=false}
 }
 async function intakeAction(action,payload){
   intakeError('');try{const response=await fetch('studio-ingest',{method:'POST',headers:{'content-type':'application/json','x-wiki-studio-token':studioToken()},body:JSON.stringify({action,payload})});const body=await response.json();if(!body.ok)throw new Error(body.error||'操作失败');state.intake.jobs=body.result.jobs||[];renderJobs();if(action==='start'){state.intake.selected.clear();syncSelectionUI();intakeError(`已启动 ${body.result.actionResult.total} 个文件的摄入，进度会在这里持续更新。`,'info')}else if(action==='clear'){intakeError('已清理结束的任务。','info')}return body.result.actionResult}catch(e){intakeError(e.message);throw e}
@@ -1011,7 +1010,7 @@ $('intake-reprocess').addEventListener('change',event=>{state.intake.allowReproc
 $('intake-all').addEventListener('click',()=>{const items=filteredCandidates().filter(selectable),all=items.length&&items.every(item=>state.intake.selected.has(item.path));for(const item of items){if(all)state.intake.selected.delete(item.path);else state.intake.selected.add(item.path)}syncSelectionUI()})
 $('intake-ignore').addEventListener('click',async()=>{const paths=[...state.intake.selected];if(!paths.length){intakeError('先勾选要忽略的文件','info');return}for(const p of paths){const r=await dshApi('addIngestIgnore',{path:p});if(!r.ok){intakeError('忽略失败：'+r.error);return}}state.intake.selected.clear();toast(`已加入临时忽略列表：${paths.length} 个文件。`,'ok');await loadIntake(true)})
 $('intake-model').addEventListener('change',event=>{state.intake.model=event.target.value})
-$('intake-start').addEventListener('click',async()=>{const sources=[...state.intake.selected];if(!sources.length){intakeError('先勾选至少一个文本文件');return}if(sources.length>20&&!window.confirm(`本次选择了 ${sources.length} 个文件，超过默认单批 20 个。确认全部摄入？`))return;state.intake.starting=true;syncSelectionUI();const parts=state.intake.model?state.intake.model.split('::'):[];try{await intakeAction('start',{sources,provider:parts[0]||undefined,model:parts[1]||undefined,all:sources.length>20||undefined})}catch{}finally{state.intake.starting=false;syncSelectionUI()}})
+$('intake-start').addEventListener('click',async()=>{const sources=[...state.intake.selected];if(!sources.length){intakeError('先勾选至少一个文本文件');return}if(!state.intake.model){intakeError('请先选择本次摄入使用的模型');return}if(sources.length>20&&!window.confirm(`本次选择了 ${sources.length} 个文件，超过默认单批 20 个。确认全部摄入？`))return;state.intake.starting=true;syncSelectionUI();const parts=state.intake.model?state.intake.model.split('::'):[];try{await intakeAction('start',{sources,provider:parts[0]||undefined,model:parts[1]||undefined,all:sources.length>20||undefined})}catch{}finally{state.intake.starting=false;syncSelectionUI()}})
 $('intake-scan').addEventListener('click',()=>loadIntake(true))
 $('needs-convert-all').addEventListener('click', convertAllNeeds)
 $('jobs-refresh').addEventListener('click',loadJobs)
@@ -1029,7 +1028,8 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     pages: { pending: emptyManagePage(), deferred: emptyManagePage(), resolved: emptyManagePage() },
     counts: { pending: 0, deferred: 0, resolved: 0 },
     multi: false, selected: new Set(),
-    insightRequested: new Set(), insightTimer: null, insightTick: 0, insightStats: null,
+    insightRequested: new Set(), insightEnabled: false, insightTimer: null, insightTick: 0, insightStats: null,
+    models: [], model: '',
     renderedTab: null, renderedCount: 0, renderedMulti: null, renderedEmpty: false,
   }
 
@@ -1095,6 +1095,7 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
   }
   async function syncAllDirty() {
     if (state.syncRunning) return
+    if (!state.syncModel) { toast('请先选择同步使用的模型。', 'err'); return }
     const pendingCount = state.data?.sync?.pendingCount ?? 0
     if (!(pendingCount > 0)) { toast('当前没有待同步的笔记；watcher 已对齐。', 'info'); return }
     if (!window.confirm(`将串行处理 ${pendingCount} 篇待同步/已删除笔记。只有变化段会调用模型，detached 只出审阅提案。确认开始？`)) return
@@ -1106,7 +1107,8 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     renderHealth()
     const timer = setInterval(pollNoteSync, 1000)
     try {
-      const body = await dshApi('syncNote', { allDirty: true })
+      const parts = state.syncModel.split('::')
+      const body = await dshApi('syncNote', { allDirty: true, provider: parts[0], model: parts[1] })
       if (!body.ok) throw new Error(body.error || '同步失败')
       await pollNoteSync()
       const rows = Array.isArray(body.result) ? body.result : [body.result]
@@ -1137,6 +1139,7 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
       await load()
     } catch (error) { toast('不能撤销：' + error.message, 'err') }
   }
+  $('sync-model').addEventListener('change', function () { state.syncModel = this.value })
   $('sync-dirty').addEventListener('click', syncAllDirty)
   $('changes-refresh').addEventListener('click', load)
 
@@ -2001,8 +2004,31 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
   $('unknown-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') addUnknownQuestion() })
   $('unknown-stage').addEventListener('change', (event) => { state.unknown.filter = event.target.value; if (state.unknown.map) renderUnknownQuestions(state.unknown.map) })
 
+  function renderSyncModel() {
+    const select = $('sync-model')
+    if (!select) return
+    select.innerHTML = ''
+    const placeholder = node('option', '', '选择同步模型')
+    placeholder.value = ''
+    select.append(placeholder)
+    state.syncModels.forEach((m) => {
+      const option = node('option', '', (m.providerName || m.provider) + ' / ' + (m.name || m.model))
+      option.value = m.provider + '::' + m.model
+      select.append(option)
+    })
+    select.value = state.syncModel || ''
+    if (select.value !== (state.syncModel || '')) { select.value = ''; state.syncModel = '' }
+  }
+
   // ── P3②③：知识演化（熵指标/周趋势）与旧库迁移 ──
   async function loadEvolution() {
+    if (!state.syncModels.length) {
+      try {
+        const mr = await dshApi('listModels')
+        if (mr.ok) state.syncModels = mr.result.models || []
+      } catch { /* 模型列表失败不阻断演化页 */ }
+    }
+    renderSyncModel()
     $('evolution-status').textContent = '正在计算熵指标…'
     try {
       const body = await dshApi('knowledgeEvolution', {})
@@ -2086,6 +2112,13 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
 
   // 把一条审阅项翻译成「是什么 / 为什么在这 / 建议怎么处理」
   function explainReview(item) {
+    if (item.display && (item.display.what || item.display.why || item.display.how)) {
+      return {
+        what: item.display.what || '这条关系需要你确认。',
+        why: item.display.why || '系统把相关记录列出来等你裁决。',
+        how: item.display.how || '核对记录后选择接受、驳回或延后。',
+      }
+    }
     var k = item.kind, p = item.payload || {}
     var map = {
       claim_update: {
@@ -2120,9 +2153,16 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
 
   // 浮窗详情：相关断言/实体/证据（来自 item.payload，纯展示）
   function reviewDetailHtml(item) {
-    var p = item.payload || {}
+    var p = item.payload || {}, d = item.display
     var rows = []
-    if (p.claim) rows.push(['相关断言', JSON.stringify(p.claim, null, 2)])
+    if (d && d.subject) {
+      rows.push(['关系', `${d.subject} —${d.predicateLabel || d.predicate}→ ${d.object}`])
+      rows.push(['新记录', `证据 ${d.evidenceCount ?? 0} 条 · 置信度 ${d.confidence ?? '未给'} · 成立时间 ${d.assertedAt ? fmtTime(d.assertedAt) : '未给'}`])
+      if (Array.isArray(d.duplicates) && d.duplicates.length) {
+        rows.push(['重复记录', d.duplicates.map(function (c) { return `证据 ${c.evidenceCount ?? 0} 条 · 置信度 ${c.confidence ?? '未给'} · 成立时间 ${c.assertedAt ? fmtTime(c.assertedAt) : '未给'}` }).join('\n')])
+      }
+    }
+    if (p.claim) rows.push(['相关断言（原始数据）', JSON.stringify(p.claim, null, 2)])
     if (p.op && (p.entityId || p.sourceId)) rows.push(['涉及实体', (p.canonical ? p.canonical + '\n' : '') + (p.entityId || (p.sourceId + ' → ' + p.targetId))])
     if (item.reason) rows.push(['提案理由', item.reason])
     if (item.insight && item.insight.facts) rows.push(['AI 解读依据（确定性事实）', JSON.stringify(item.insight.facts, null, 2)])
@@ -2171,6 +2211,10 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
       const od = await dshApi('ontologyDetail', {})
       if (!od.ok) throw new Error(od.error || '本体加载失败')
       state.manage.onto = od.result
+      try {
+        const mr = await dshApi('listModels')
+        if (mr.ok) state.manage.models = mr.result.models || []
+      } catch { /* 模型列表失败不阻断审阅 */ }
       await loadManagePage({ reset: true })
     } catch (e) { manageError(e.message) }
     finally { state.manage.loading = false }
@@ -2233,26 +2277,39 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     var pop = node('div', 'ri-pop'); pop.innerHTML = reviewDetailHtml(item); box.append(pop)
     // 操作按钮
     var act = node('div', 'settings-actions')
-    var aiButton = null
-    if (!ai && (mode === 'pending' || mode === 'deferred')) {
-      aiButton = node('button', 'btn', '生成 AI 解读')
-      aiButton.addEventListener('click', function () { requestReviewInsights([item.id], aiButton) })
-    }
     if (mode === 'pending') {
       var ok = node('button', 'btn primary', '接受'); ok.addEventListener('click', function () { doReviewAction(item, 'reviewAccept', {}, box) })
       var no = node('button', 'btn', '驳回'); no.addEventListener('click', function () { askRejectReason(function (reason) { doReviewAction(item, 'reviewReject', { reason: reason }, box) }) })
       var df = node('button', 'btn', '延后'); df.addEventListener('click', function () { doReviewAction(item, 'reviewDefer', {}, box) })
-      act.append(ok, no, df); if (aiButton) act.append(aiButton)
+      act.append(ok, no, df)
     } else if (mode === 'deferred') {
       var rs = node('button', 'btn primary', '恢复待处理'); rs.addEventListener('click', function () { doReviewAction(item, 'reviewResume', {}, box) })
       var ok2 = node('button', 'btn', '接受'); ok2.addEventListener('click', function () { doReviewAction(item, 'reviewAccept', {}, box) })
       var no2 = node('button', 'btn', '驳回'); no2.addEventListener('click', function () { askRejectReason(function (reason) { doReviewAction(item, 'reviewReject', { reason: reason }, box) }) })
-      act.append(rs, ok2, no2); if (aiButton) act.append(aiButton)
+      act.append(rs, ok2, no2)
     }
     if (act.children.length) box.append(act)
     return box
   }
   function explRow(cls, k, v) { var r = node('div', 'ri-row ' + cls); r.append(node('span', 'k', k)); r.append(node('span', 'v', v)); return r }
+
+  function renderReviewAiModel() {
+    var m = state.manage
+    var select = $('review-ai-model')
+    select.innerHTML = ''
+    var placeholder = node('option', '', '选择解读模型')
+    placeholder.value = ''
+    select.append(placeholder)
+    ;(m.models || []).forEach(function (item) {
+      var option = node('option', '', (item.providerName || item.provider) + ' / ' + (item.name || item.model))
+      option.value = item.provider + '::' + item.model
+      select.append(option)
+    })
+    select.value = m.model || ''
+    if (select.value !== (m.model || '')) { select.value = ''; m.model = '' }
+    select.onchange = function () { m.model = select.value }
+    $('review-ai-toggle').checked = m.insightEnabled === true
+  }
 
   function renderManage() {
     var m = state.manage, onto = m.onto
@@ -2285,6 +2342,7 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
       ? (page.loading ? '正在加载更多…' : '继续下滑加载下一批')
       : (page.items.length ? '已全部加载' : '')
     syncMultiToolbar()
+    renderReviewAiModel()
     observeManageCards()
     // 本体提案
     const props = (onto && onto.proposals) || []
@@ -2327,6 +2385,7 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     if (!('IntersectionObserver' in window)) return
     if (!manageCardObserver) {
       manageCardObserver = new IntersectionObserver(function (entries) {
+        if (!state.manage.insightEnabled) return
         var ids = []
         for (var k = 0; k < entries.length; k++) {
           var en = entries[k]
@@ -2338,11 +2397,15 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
           state.manage.insightRequested.add(item.id)
           ids.push(item.id)
         }
-        if (ids.length) { dshApi('reviewInsights', { ids: ids }).catch(function () { }); ensureInsightPolling() }
+        if (ids.length && state.manage.model) {
+          var parts = state.manage.model.split('::')
+          dshApi('reviewInsights', { ids: ids.slice(0, 10), provider: parts[0], model: parts[1] }).catch(function () { })
+          ensureInsightPolling()
+        }
       }, { rootMargin: '120px 0px' })
     }
     manageCardObserver.disconnect()
-    document.querySelectorAll('#review-list .review-item').forEach(function (card) { manageCardObserver.observe(card) })
+    if (state.manage.insightEnabled) document.querySelectorAll('#review-list .review-item').forEach(function (card) { manageCardObserver.observe(card) })
     if (!manageSentinelObserver) {
       manageSentinelObserver = new IntersectionObserver(function (entries) {
         if (!entries.some(function (e) { return e.isIntersecting })) return
@@ -2354,21 +2417,15 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     if (sentinel) { manageSentinelObserver.disconnect(); manageSentinelObserver.observe(sentinel) }
   }
 
-  async function requestReviewInsights(ids, button) {
-    var unique = Array.from(new Set(ids || [])).filter(function (id) { return !state.manage.insightRequested.has(id) })
-    if (!unique.length) { toast('这些条目已有解读或正在生成。', 'info'); return }
-    unique.forEach(function (id) { state.manage.insightRequested.add(id) })
-    if (button) { button.disabled = true; button.textContent = '生成中…' }
-    try {
-      var r = await dshApi('reviewInsights', { ids: unique })
-      if (!r.ok) throw new Error(r.error || '提交失败')
-      ensureInsightPolling()
-      toast('已提交 AI 解读，生成后自动回填。', 'info')
-    } catch (e) {
-      unique.forEach(function (id) { state.manage.insightRequested.delete(id) })
-      if (button) { button.disabled = false; button.textContent = '生成 AI 解读' }
-      toast('AI 解读失败：' + e.message, 'err')
+  function setInsightEnabled(enabled) {
+    state.manage.insightEnabled = enabled === true
+    if (!state.manage.insightEnabled && state.manage.insightTimer) {
+      clearInterval(state.manage.insightTimer)
+      state.manage.insightTimer = null
     }
+    observeManageCards()
+    if (state.manage.insightEnabled) toast('AI 解读已开启：滚动到条目时每次最多生成 10 条。', 'info')
+    else toast('AI 解读已关闭：不会再自动请求模型。', 'info')
   }
 
   function ensureInsightPolling() {
@@ -2445,10 +2502,13 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     else if (window.confirm('确认对所选 ' + ids.length + ' 条执行「' + label + '」？')) doIt(null)
   }
 
-  $('review-ai-page').addEventListener('click', function () {
-    var page = state.manage.pages[state.manage.tab]
-    if (!page || !page.items.length) { toast('当前页没有可解读的条目。', 'info'); return }
-    requestReviewInsights(page.items.filter(function (item) { return !item.insight }).slice(0, 10).map(function (item) { return item.id }), this)
+  $('review-ai-toggle').addEventListener('change', function () {
+    if (this.checked && !state.manage.model) {
+      this.checked = false
+      toast('请先选择 AI 解读使用的模型。', 'err')
+      return
+    }
+    setInsightEnabled(this.checked)
   })
   $('review-multi').addEventListener('click', function () {
     state.manage.multi = !state.manage.multi
@@ -2599,19 +2659,20 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
   }
   async function loadProfileModels() {
     try {
-      const [modelsBody, configBody] = await Promise.all([dshApi('listModels', {}), dshApi('getConfig', {})])
+      const modelsBody = await dshApi('listModels', {})
       const select = $('profile-model')
       select.innerHTML = ''
+      const placeholder = node('option', '', '请选择模型')
+      placeholder.value = ''
+      select.append(placeholder)
       const models = modelsBody.ok ? modelsBody.result?.models || [] : []
       for (const model of models) {
         const option = node('option', '', `${model.providerName || model.provider} · ${model.name || model.model}`)
         option.value = `${model.provider}|${model.model}`
         select.append(option)
       }
-      const saved = localStorage.getItem('llm-wiki-profile-model')
-      const fallback = configBody.ok ? configBody.result?.settings?.defaultModel : null
-      const wanted = saved || (fallback ? `${fallback.provider}|${fallback.model}` : '')
-      if (wanted && [...select.options].some((option) => option.value === wanted)) select.value = wanted
+      const saved = localStorage.getItem('llm-wiki-profile-model') || ''
+      if (saved && [...select.options].some((option) => option.value === saved)) select.value = saved
     } catch { /* 模型列表失败不影响 Profile 表单 */ }
   }
   function profileSelectedModel() {
@@ -2930,24 +2991,12 @@ function settingCard(label,desc,input){const card=node('div','card setting-row')
 function selectField(id,options,value){const select=node('select');select.id=id;for(const item of options){const option=node('option','',item.label);option.value=String(item.value);option.selected=String(item.value)===String(value);select.append(option)}return select}
 function numberField(id,value,min,max){const input=node('input');input.id=id;input.type='number';input.min=min;input.max=max;input.value=value;return input}
 function checkField(id,label,checked){const wrap=node('label','check');const input=node('input');input.id=id;input.type='checkbox';input.checked=checked;wrap.append(input,node('span','',label));return wrap}
-function selectedModelIndex(){const current=state.settings.data?.settings?.defaultModel;if(!current)return '';const index=state.settings.models.findIndex(m=>m.provider===current.provider&&m.model===current.model);return index<0?'current':String(index)}
+
 function renderSettings(){
   const panel=clear($('settings-panel')),saved=state.settings.data?.settings
   clear($('settings-error'))
   if(!saved){panel.append(node('div','card',state.settings.loading?'正在读取模型与设置…':'打开设置时加载'));return}
   if(state.settings.data.modelsError)$('settings-error').append(notice('模型列表读取失败：'+state.settings.data.modelsError+'。保存时会保留当前模型，除非你另选。','error'))
-  const models=state.settings.models,modelSelect=node('select');modelSelect.id='set-model'
-  const follow=node('option','','跟随 DSH 默认模型');follow.value='';modelSelect.append(follow)
-  const groups=new Map()
-  models.forEach((m,index)=>{const key=m.provider+'|'+(m.providerName||m.provider);if(!groups.has(key))groups.set(key,[]);groups.get(key).push({m,index})})
-  for(const [key,items] of groups){const group=node('optgroup');group.label=key.split('|')[1];for(const {m,index} of items){const option=node('option','',m.name||m.model);option.value=String(index);group.append(option)}modelSelect.append(group)}
-  if(selectedModelIndex()==='current'){const option=node('option','',`保留当前：${saved.defaultModel.provider} / ${saved.defaultModel.model}`);option.value='current';modelSelect.append(option)}
-  modelSelect.value=selectedModelIndex()
-  const modelCard=settingCard('默认摄入模型','之后的大纲、抽取和维护调用默认使用这个模型；单次摄入仍可临时覆盖。',modelSelect);modelCard.classList.add('settings-wide')
-  const modelDetail=node('div','settings-current');modelDetail.id='model-detail'
-  const updateModelDetail=()=>{const index=modelSelect.value,m=index===''?null:models[Number(index)];modelDetail.textContent=m?`${m.providerName||m.provider} · ${m.name||m.model}${m.description?' — '+m.description:''}`:(index==='current'?'保留当前已保存模型。':'由 DSH 按当前提供商与模型配置选择。')}
-  modelSelect.addEventListener('change',updateModelDetail);updateModelDetail();modelCard.append(modelDetail)
-  panel.append(modelCard)
   panel.append(settingCard('同时进行的摄入数','默认 1，最多 3；单文件与批量队列共享额度。',selectField('set-concurrency',[{value:1,label:'1（推荐）'},{value:2,label:'2'},{value:3,label:'3'}],saved.maxIngestConcurrency)))
   panel.append(settingCard('审阅页每页条数','1–100 条，避免待办一次铺得过长。',numberField('set-review-limit',saved.reviewLimit,1,100)))
   panel.append(settingCard('检索结果打开方式','控制 DSH 快速检索中点击结果后的行为。',selectField('set-open-mode',[{value:'preview',label:'右侧预览'},{value:'external',label:'系统默认应用'},{value:'none',label:'不打开'}],saved.searchOpenMode)))
@@ -2979,10 +3028,7 @@ async function loadSettings(force=false){
   finally{state.settings.loading=false}
 }
 function settingsPayload(){
-  const modelIndex=$('set-model').value;let defaultModel=null
-  if(modelIndex==='current')defaultModel=state.settings.data.settings.defaultModel
-  else if(modelIndex!==''){const m=state.settings.models[Number(modelIndex)];if(!m)throw new Error('所选模型已不在列表中，请刷新后重试');defaultModel={provider:m.provider,model:m.model}}
-  return {defaultModel,maxIngestConcurrency:Number($('set-concurrency').value),reviewLimit:Number($('set-review-limit').value),searchOpenMode:$('set-open-mode').value,graphMaxNodes:Number($('set-graph-max').value),autoRenderAfterIngest:$('set-auto-render').checked,graphShowLabels:$('set-graph-labels').checked,watchNotes:$('set-watch-notes').checked,autoIngestOnSave:$('set-auto-ingest-save').checked,freshnessDefaults:{note:Number($('set-fresh-note').value),literature:Number($('set-fresh-literature').value),reflection:Number($('set-fresh-reflection').value)}}
+  return {maxIngestConcurrency:Number($('set-concurrency').value),reviewLimit:Number($('set-review-limit').value),searchOpenMode:$('set-open-mode').value,graphMaxNodes:Number($('set-graph-max').value),autoRenderAfterIngest:$('set-auto-render').checked,graphShowLabels:$('set-graph-labels').checked,watchNotes:$('set-watch-notes').checked,autoIngestOnSave:$('set-auto-ingest-save').checked,freshnessDefaults:{note:Number($('set-fresh-note').value),literature:Number($('set-fresh-literature').value),reflection:Number($('set-fresh-reflection').value)}}
 }
 function bindSettingsAutoSave(){
   if(state.settings.autoBound)return
