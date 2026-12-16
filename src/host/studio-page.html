@@ -1017,7 +1017,15 @@ $('jobs-refresh').addEventListener('click',loadJobs)
 $('jobs-clear').addEventListener('click',()=>intakeAction('clear',{}).catch(()=>{}))
 setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
   function dshApi(action, payload) {
-    return fetch('/__dsh-llm-wiki/api-v1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: action, payload: payload || {} }) }).then(function (r) { return r.json() })
+    return fetch('/__dsh-llm-wiki/api-v1', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wiki-studio-token': studioToken() },
+      body: JSON.stringify({ action: action, payload: payload || {} }),
+    }).then(function (r) {
+      return r.json().catch(function () {
+        throw new Error('接口返回非 JSON（HTTP ' + r.status + '）')
+      })
+    })
   }
 
   // ── 管理：审阅队列 + 本体提案（人工审批）──

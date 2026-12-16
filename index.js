@@ -112,6 +112,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { isWikiVaultDir, normalizeVaultPath, pickVault, sameVaultPath } from './src/core/workspace-vault.js'
+import { hasStudioToken as requestHasStudioToken, studioTokenAuth } from './src/host/route-auth.js'
 
 export const name = 'dsh-llm-wiki-plus'
 export const inject = ['tools', 'webServer', 'llm', 'systemPrompt', 'clientModules', 'subprocess', 'web', 'credentials', 'agentPresets']
@@ -477,16 +478,9 @@ export function apply(ctx) {
   const webServerService = ctx.webServer
   // DSH 0.3+ 的 WebServer 路由默认准入为 required（需要 DSH 自己的登录身份）。
   // Studio / 图谱是给外部浏览器打开的页面，没有 DSH Cookie，使用插件自己的随机 token。
-  // 这些路由显式声明 anonymous 并由 handler 校验插件 token；api-v1 保持默认 required。
-  const hasStudioToken = (req) => {
-    try {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-      if (url.searchParams.get('token') === lifecycle.studioToken) return true
-      return req.headers['x-wiki-studio-token'] === lifecycle.studioToken
-    } catch {
-      return false
-    }
-  }
+  // 这些路由显式声明 anonymous 并由 handler 校验插件 token；api-v1 同时接受
+  // 「DSH 登录身份（默认 required）」或「合法 Studio 插件 token（显式匿名准入）」。
+  const hasStudioToken = (req) => requestHasStudioToken(req, lifecycle.studioToken)
   const rejectInvalidStudioToken = (res, label = 'Studio') => {
     res.statusCode = 403
     res.setHeader('content-type', 'application/json; charset=utf-8')
@@ -1470,6 +1464,9 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/api-v1',
+    // DSH 0.3+ 默认要求 DSH 登录 Cookie；外部浏览器打开的 Studio 没有该 Cookie，
+    // 只对携带合法插件 token 的请求显式允许匿名准入。其余请求继续走 DSH 认证。
+    auth: (request) => studioTokenAuth(request, lifecycle.studioToken),
     async handler(req, res) {
       try {
         const body = await readBody(req)
