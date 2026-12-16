@@ -110,11 +110,21 @@ const textOutput = {
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { isWikiVaultDir, normalizeVaultPath, pickVault, sameVaultPath } from './src/core/workspace-vault.js'
 
 export const name = 'dsh-llm-wiki-plus'
 export const inject = ['tools', 'webServer', 'llm', 'systemPrompt', 'clientModules', 'subprocess', 'web', 'credentials', 'agentPresets']
 
 const TOOL_NAMESPACE = 'wiki'
+
+// 工具执行上下文：DSH 在 execute(input, exec) 里把本次调用的 agent 交进来，HTTP/Studio 没有。
+// 这里用 AsyncLocalStorage 把它带到 requireVault 里，避免把会话工作区当成插件级全局状态。
+const execStore = new AsyncLocalStorage()
+
+function currentExec() {
+  return execStore.getStore()?.exec ?? null
+}
 
 // ── 插件配置（自己管，不依赖 configEditor）─────────────────────
 // 路径：<DSH_HOME>/dsh-llm-wiki-plus/config.json
@@ -243,22 +253,68 @@ function alignmentBackendFor(ctx) {
   return (args) => alignWithLangExtract(ctx, args)
 }
 
-/** 当前激活的 vault 路径。 */
-function currentVault(ctx) {
-  const cfg = readPluginConfig()
-  if (cfg.activeVault) return cfg.activeVault
-  if (process.env.DSH_LLM_WIKI_VAULT) return process.env.DSH_LLM_WIKI_VAULT
-  return null
+/** 会话的工作区根 —— 也就是这个会话的知识库根。拿不到就返回 null。 */
+function sessionCwdOf(agent) {
+  try { return agent?.session?.header?.cwd ?? null } catch { return null }
 }
 
-function requireVault(ctx) {
-  const v = currentVault(ctx)
-  if (!v) {
+/**
+ * 当前生效的 vault。优先级：人工固定 > 会话工作区 > 全局 activeVault > 环境变量。
+ * 工具调用时一定能拿到会话工作区；HTTP/Studio 没有会话上下文，才回落到全局设置。
+ */
+function resolveVault() {
+  const cfg = readPluginConfig()
+  return pickVault({
+    cwd: sessionCwdOf(currentExec()?.agent),
+    fixedVault: cfg.fixedVault,
+    activeVault: cfg.activeVault,
+    envVault: process.env.DSH_LLM_WIKI_VAULT,
+  })
+}
+
+/** 当前激活的 vault 路径。 */
+function currentVault() {
+  return resolveVault().vault
+}
+
+function requireVault() {
+  const { vault, source } = resolveVault()
+  if (!vault) {
     const err = new Error('尚未配置知识库路径：请在插件配置里设 vault，或设环境变量 DSH_LLM_WIKI_VAULT')
     err.code = 'NO_VAULT'
     throw err
   }
-  return v
+  // 会话里一律以工作区为库：工作区还没初始化就明确拒绝，绝不偷偷落到别的库。
+  if (source === 'workspace' && !isWikiVaultDir(vault)) {
+    const err = new Error(`这个工作区还不是知识库：${vault}\n缺少 .wiki/ 与 notes/。请让用户在工作台「知识库设定」里初始化本工作区；不要改用别的库。`)
+    err.code = 'VAULT_NOT_READY'
+    throw err
+  }
+  return vault
+}
+
+/** 管家开场白：把「当前工作区 = 库根」写进第一条消息，避免它去翻别的库。 */
+function stewardOpeningText(vault) {
+  const lines = ['【LLM Wiki 管家启动】不需要用户再发第一句话，请现在开始首次使用流程：']
+  if (vault) {
+    const profile = isWikiVaultDir(vault) ? readProfile(vault) : null
+    const state = profile
+      ? `已建库（Profile：${profile.name || profile.domain || '未命名'}）`
+      : isWikiVaultDir(vault)
+        ? '已有 .wiki/ 或 notes/，但还没有 Profile'
+        : '未初始化（既没有 .wiki/profile.json，也没有 notes/）'
+    lines.push(`当前工作区（= 知识库根）：${vault}`)
+    lines.push(`库状态：${state}`)
+    lines.push('0. 只认这个目录：不要读写别的库、别的目录；工作区换了，库就跟着换。')
+  } else {
+    lines.push('当前会话拿不到工作区路径：先向用户确认知识库目录，再继续。')
+  }
+  lines.push('1. 只读检查该目录下的 notes/、.wiki/profile.json、.wiki/ontology.yaml，判断是新库、旧库还是已有库。')
+  lines.push('2. 如果没有 Profile，先用 3 个问题确认领域、用途和材料类型，再给 Profile 草案；不要直接写盘（初始化写入由用户在「知识库设定」里确认）。')
+  lines.push('3. 如果已有 Profile，用一句话汇报库状态，并给三个下一步。')
+  lines.push('4. 不自动研究、不写断言、不改本体；本体与断言变更仍走人工确认。')
+  lines.push('5. 用中文，先结论后步骤，不要复述这段启动文本。')
+  return lines.join('\n')
 }
 
 /** 当前库只运行一个 notes watcher；切换库/重载时先停旧的，语义同步永不默认自动跑。 */
@@ -322,43 +378,95 @@ export function apply(ctx) {
     try { dispose() } catch { /* 忽略旧实例清理失败 */ }
   }
 
-  // 选中「LLM Wiki 管家」的新会话：不需要用户先发言，由 Host 唤醒第一轮。
-  // 只处理 startup；resume/restart 不重复注入。dsh-master 的总管预设完全不触碰。
+  // 选中「LLM Wiki 管家」时不需要用户先发言：由 Host 唤醒第一轮，同时把库对齐到会话工作区。
+  // 两个触发点：agent/created（新建会话）与 session/event 的 agent-preset/selected
+  // （在已有会话里切到管家 —— 早期版本只认 startup，这一步就会静默不触发）。dsh-master 的总管预设完全不触碰。
+  lifecycle.bootedSessions ??= new Set()
+  lifecycle.turnStarted ??= new Set()
+
+  /** 让插件级 activeVault 跟上会话工作区：Studio/HTTP 没有会话上下文时看到的是同一个库。 */
+  const alignVaultToWorkspace = (agent) => {
+    const cwd = normalizeVaultPath(sessionCwdOf(agent))
+    if (!cwd) return null
+    const cfg = readPluginConfig()
+    if (cfg.fixedVault) return normalizeVaultPath(cfg.fixedVault)
+    if (!sameVaultPath(cfg.activeVault, cwd)) {
+      const vaults = Array.isArray(cfg.vaults) ? [...cfg.vaults] : []
+      if (!vaults.some((item) => sameVaultPath(item?.path, cwd))) {
+        vaults.push({ path: cwd, name: path.basename(cwd), addedAt: new Date().toISOString() })
+      }
+      try {
+        writePluginConfig({ activeVault: cwd, vaults })
+      } catch (error) {
+        console.warn('[dsh-llm-wiki-plus] 对齐库失败：', error?.message ?? error)
+      }
+      // 库换了根，notes watcher 也要跟着换，否则结构索引还盯着旧库。
+      try { void ensureNotesWatcher(ctx, lifecycle).catch(() => {}) } catch { /* 非阻塞 */ }
+    }
+    return cwd
+  }
+
+  const stewardBoot = (agent) => {
+    if (!agent) return false
+    // 子代理会话（Mnemon、研究子代理等）继承预设，但不应各自来一段开场白。
+    const header = agent.session?.header
+    if (!header || (Number(header.delegationDepth) || 0) > 0) return false
+    const sessionId = agent.session?.id ?? agent.id
+    if (!sessionId || lifecycle.bootedSessions.has(sessionId)) return false
+    // 已经在对话的会话不再自我介绍；预设切换只补库对齐，不插话。
+    if (lifecycle.turnStarted.has(sessionId)) return false
+    let preset = null
+    try { preset = ctx.agentPresets?.presetForSession?.(agent.session) ?? null } catch { /* 旧 DSH */ }
+    if (preset !== 'llm-wiki-steward') return false
+    lifecycle.bootedSessions.add(sessionId)
+    const vault = alignVaultToWorkspace(agent)
+    const text = stewardOpeningText(vault)
+    setTimeout(() => {
+      try {
+        agent.followup({
+          id: randomUUID(),
+          role: 'user',
+          source: { kind: 'user' },
+          content: [{ type: 'text', text }],
+        })
+      } catch (error) {
+        console.warn('[dsh-llm-wiki-plus] 管家启动失败：', error?.message ?? error)
+      }
+    }, 350)
+    return true
+  }
+
   try {
-    ctx.on('agent/created', ({ agent, source }) => {
-      if (source !== 'startup') return
-      let preset = null
-      try { preset = ctx.agentPresets?.presetForSession?.(agent.session) ?? null } catch { /* 旧 DSH */ }
-      if (preset !== 'llm-wiki-steward') return
-      const key = `llm-wiki-steward-boot:${agent.id}`
-      if (lifecycle.bootedSessions?.has(key)) return
-      lifecycle.bootedSessions ??= new Set()
-      lifecycle.bootedSessions.add(key)
-      setTimeout(() => {
-        try {
-          agent.followup({
-            id: randomUUID(),
-            role: 'user',
-            source: { kind: 'user' },
-            content: [{
-              type: 'text',
-              text: [
-                '【LLM Wiki 管家启动】不需要用户再发第一句话，请现在开始首次使用流程：',
-                '1. 只读检查当前工作区、notes/、.wiki/profile.json、.wiki/ontology.yaml，判断是新库、旧库还是已有库。',
-                '2. 如果没有 Profile，先用 3 个问题确认领域、用途和材料类型，再给 Profile 草案；不要直接写盘。',
-                '3. 如果已有 Profile，用一句话汇报库状态，并给三个下一步。',
-                '4. 不自动研究、不写断言、不改本体；本体与断言变更仍走人工确认。',
-                '5. 用中文，先结论后步骤，不要复述这段启动文本。',
-              ].join('\n'),
-            }],
-          })
-        } catch (error) {
-          console.warn('[dsh-llm-wiki-plus] 管家启动失败：', error?.message ?? error)
-        }
-      }, 350)
+    ctx.on('agent/created', ({ agent }) => {
+      if (stewardBoot(agent)) return
+      // 预设服务可能比 agent 晚一点就绪：短轮询补几次，拿不到就放弃（不插话）。
+      let tries = 0
+      const timer = setInterval(() => {
+        tries += 1
+        if (stewardBoot(agent) || tries >= 10) clearInterval(timer)
+      }, 250)
+    })
+    ctx.on('session/event', (session, event) => {
+      try {
+        const sessionId = session?.id
+        if (!sessionId) return
+        if (event?.type === 'user/message') { lifecycle.turnStarted.add(sessionId); return }
+        if (event?.type !== 'agent-preset/selected') return
+        if (event.data?.agentPreset !== 'llm-wiki-steward') return
+        const agents = ctx.get('agents')
+        const live = typeof agents?.get === 'function' ? agents.get(sessionId) : null
+        const fallback = typeof agents?.list === 'function'
+          ? agents.list().find((item) => item?.session === session)
+          : null
+        const agent = live ?? fallback ?? null
+        if (!agent) return
+        if (!stewardBoot(agent)) alignVaultToWorkspace(agent)
+      } catch (error) {
+        console.warn('[dsh-llm-wiki-plus] 管家触发失败：', error?.message ?? error)
+      }
     })
   } catch (error) {
-    console.warn('[dsh-llm-wiki-plus] 注册 agent/created 失败：', error?.message ?? error)
+    console.warn('[dsh-llm-wiki-plus] 注册管家触发失败：', error?.message ?? error)
   }
 
   // 提前取出服务，避免 HTTP 请求时 ctx 的 inject 作用域已过期
@@ -367,9 +475,37 @@ export function apply(ctx) {
   try { llmService = ctx.llm } catch { /* llm 未注册 */ }
   const toolsService = ctx.tools
   const webServerService = ctx.webServer
+  // DSH 0.3+ 的 WebServer 路由默认准入为 required（需要 DSH 自己的登录身份）。
+  // Studio / 图谱是给外部浏览器打开的页面，没有 DSH Cookie，使用插件自己的随机 token。
+  // 这些路由显式声明 anonymous 并由 handler 校验插件 token；api-v1 保持默认 required。
+  const hasStudioToken = (req) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      if (url.searchParams.get('token') === lifecycle.studioToken) return true
+      return req.headers['x-wiki-studio-token'] === lifecycle.studioToken
+    } catch {
+      return false
+    }
+  }
+  const rejectInvalidStudioToken = (res, label = 'Studio') => {
+    res.statusCode = 403
+    res.setHeader('content-type', 'application/json; charset=utf-8')
+    res.setHeader('cache-control', 'no-store')
+    res.end(JSON.stringify({ ok: false, error: `${label} 链接已失效，请从 DSH 重新打开`, code: 'STUDIO_TOKEN' }))
+  }
+
+  // 所有 Agent 工具统一包一层：把本次执行的 exec（含 agent → 会话工作区）放进 AsyncLocalStorage，
+  // 让 requireVault 按会话解析库，而不是读插件级全局 activeVault。
+  const rawRegisterTool = toolsService.register.bind(toolsService)
+  const registerWikiTool = (definition) => rawRegisterTool({
+    ...definition,
+    execute: typeof definition.execute === 'function'
+      ? (input, exec) => execStore.run({ exec: exec ?? null }, () => definition.execute(input, exec))
+      : definition.execute,
+  })
 
   // ─── 工具注册 ────────────────────────────────────────────────
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_search',
     description: '在 LLM Wiki 库里做快查（关键词 + 中文二元组），返回断言/实体/页面命中，零 LLM 成本。scope=raw 时只读检索 notes/sources 原文旁路（LENS 式）：结果带 ingested/not_claim_truth 标记与硬预算，是研究线索不是库内真相；scope=auto 在断言命中不足 3 条时自动补原文线索。',
     parameters: {
@@ -455,7 +591,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_assert',
     description: '写断言或提交断言变更提案。mode=apply 直接写（过本体闸门）；mode=propose 把 assert/supersede/retract 放进审阅队列，人工在「审阅」页接受后才生效。',
     parameters: {
@@ -537,7 +673,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_page',
     description: '读取库中一个页面的渲染文本，或按路径取断言。M0 只支持按相对路径读。',
     parameters: {
@@ -565,7 +701,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ontology',
     description: '本体操作：read 读本体；propose 提交类/关系提案（需人在「本体」页批准，版本 +1）；proposals 列提案；validate 跑一致性校验。',
     parameters: {
@@ -617,7 +753,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ingest',
     description: '摄入源文件，或对手工指定的笔记做段落级增量同步。source=普通源摄入；note=noteId/路径增量同步；allDirty=true 串行同步全部待同步笔记。结构 watcher 不自动调用 LLM。',
     parameters: {
@@ -672,7 +808,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ask',
     description: '深查：按关系类型走图，返回带证据的答案。支持 4 个模板：impact（影响面）/ history（沿革）/ dispute（分歧）/ gap（缺口）。',
     parameters: {
@@ -712,7 +848,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_review',
     description: '审阅队列操作：列出待审项、接受、驳回、延后。',
     parameters: {
@@ -760,7 +896,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_health',
     description: '返回库的健康指标（页面数、断言数、孤岛率、断言密度等）。',
     parameters: { type: 'object', properties: {} },
@@ -774,7 +910,7 @@ export function apply(ctx) {
   }))
 
   // ─── 研究工具：Agent 主导的多轮研究（任务记账 + 归档 + 提案）────────
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_research',
     description: '研究任务工具（Agent 自己用检索/抓取工具做多轮研究，这里只记账与归档）。action=start 建档（question/budget/maxRounds）；round 记录一轮（query/findings/sources/nextQueries）；status 查单个任务或列表；archive 归档（markdown 笔记 + 带正文的 sources）；propose 从已归档笔记生成断言提案（只入审阅队列，人工接受才入库）。研究产出一律不可信：笔记写 notes/inbox，证据写 sources/，断言只提案。',
     parameters: {
@@ -853,7 +989,7 @@ export function apply(ctx) {
   }))
 
   // ─── P3 工具面：复验 / 时间旅行 / 压缩（16 工具契约）────────────
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_verify',
     description: '断言新鲜度与复验。action=stale 列出到期待复验的 active 断言（到期只标 stale，不自动退休/删除）；action=verify 复验指定断言：确认当前证据仍成立，更新 last_verified_at 并按策略重算 verify_after，可追加新证据，内容字段（s/p/o/q/status）一律不动；action=policy 查看生效的新鲜度策略。发现内容错误请走 wiki_assert mode=propose 的 supersede/retract，不要借复验改内容。',
     parameters: {
@@ -908,7 +1044,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_compact',
     description: '压缩与归档（熵控制）：只产提案，人工批准后才执行。action=scan 只读扫描压缩候选（历史断言归档、休眠实体、取代链折叠、重复 active 报告）；action=propose 把提案入审阅队列，由人在 Studio「管理」页接受后执行；action=list 列出待审压缩提案。Agent 不得自行接受执行；归档不物理删除，每步留 changeset 可撤销。',
     parameters: {
@@ -946,7 +1082,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_diff',
     description: '时间旅行（只读，零 LLM）：传 at 返回该时点的断言状态集（as-of）；传 from/to 返回两时点 diff——新增/退休/驳倒/取代/复验/状态与内容变更，附区间 changeset 事件摘要。mode=belief 看记录与退休时间（当时相信什么），mode=valid 看世界有效区间（当时什么成立）。基于 append-only 历史重建，不改库。',
     parameters: {
@@ -995,7 +1131,7 @@ export function apply(ctx) {
   }))
 
   // ─── 仓库管理工具（批量摄入 / 队列 / 体检 / 索引 / 配置）────────
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ingest_batch',
     description: '批量纳管并摄入：库外文件复制进 sources/<内容哈希>/（不移动原件），旧 raw/sources 原地兼容；notes 不重复复制。按内容哈希去重；默认最多 20 个，超出要 all=true。纯文本直接入队；PDF/图片/音频/PPT 等作为 needsProcessing 返回，由 Agent 决定转换。返回 jobId，进度用 wiki_jobs 查。',
     parameters: {
@@ -1075,7 +1211,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_jobs',
     description: '摄入队列管理：list 列表（含全局并发占用）、get 单任务详情、cancel 取消、clear 清空已结束、retry 重试失败项、resume 续跑中断/取消的批次。',
     parameters: {
@@ -1125,7 +1261,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_lint',
     description: '知识库体检。scan=结构体检（零 LLM：孤儿页/缺页/无证据/断链/过期/重复/索引漂移/本体外谓词）+ 冲突清单 conflicts + 一词多义嫌疑 polysemy + 结构缺口 gaps；gaps=语义缺口（要显式开，花模型调用；建议持久化到未知问题地图/问题台账，不写断言或本体）+ 缺口台账摘要 questionLedger（零 LLM；传 question 可把研究问题登记进台账并评估「原子要求—证据覆盖」）；entities=无效实体诊断（数字/日期/数量伪实体 + 同物多名候选，零 LLM 只读）；cleanup=把诊断结果批量转为清理提案入审阅队列（不改库，人工在 Studio 管理页接受后才退休/合并）。',
     parameters: {
@@ -1186,7 +1322,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_index',
     description: '索引维护：stats 统计、rebuild 重建搜索索引与页面/index、verify 核对漂移、repair 修复可重建物（不动断言与本体）。',
     parameters: {
@@ -1253,7 +1389,7 @@ export function apply(ctx) {
     },
   }))
 
-  lifecycle.disposers.push(toolsService.register({
+  lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_config',
     description: '插件配置读写与修复。get 查看；set 改白名单字段（searchOpenMode/graph*/reviewLimit/maxIngestConcurrency/agentEnabled、库列表）；repair 修重复库项、活动库不在列表、越界数值。模型按单次操作选择，不设插件级默认模型。',
     parameters: {
@@ -1355,7 +1491,15 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/studio',
+    auth: 'anonymous',
     async handler(req, res) {
+      if (!hasStudioToken(req)) {
+        res.statusCode = 403
+        res.setHeader('content-type', 'text/plain; charset=utf-8')
+        res.setHeader('cache-control', 'no-store')
+        res.end('Studio 链接已失效，请从 DSH 重新打开 Wiki Studio')
+        return
+      }
       try {
         const { renderStudioPage } = await import('./src/host/studio-page.js')
         res.statusCode = 200
@@ -1373,6 +1517,7 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/studio-data',
+    auth: 'anonymous',
     async handler(req, res) {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       const authorized = url.searchParams.get('token') === lifecycle.studioToken
@@ -1398,6 +1543,7 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/studio-settings',
+    auth: 'anonymous',
     async handler(req, res) {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       const token = req.headers['x-wiki-studio-token'] || url.searchParams.get('token')
@@ -1455,6 +1601,7 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/studio-ingest',
+    auth: 'anonymous',
     async handler(req, res) {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       const token = req.headers['x-wiki-studio-token'] || url.searchParams.get('token')
@@ -1522,7 +1669,15 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/graph',
+    auth: 'anonymous',
     async handler(req, res) {
+      if (!hasStudioToken(req)) {
+        res.statusCode = 403
+        res.setHeader('content-type', 'text/plain; charset=utf-8')
+        res.setHeader('cache-control', 'no-store')
+        res.end('图谱链接已失效，请从 DSH 重新打开 Wiki Studio 后再进入图谱')
+        return
+      }
       try {
         const { renderGraphPage } = await import('./src/host/graph-page.js')
         res.statusCode = 200
@@ -1540,7 +1695,9 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/graph-data',
+    auth: 'anonymous',
     async handler(req, res) {
+      if (!hasStudioToken(req)) { rejectInvalidStudioToken(res, '图谱'); return }
       try {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
         const num = (v) => (v == null ? undefined : Number(v))
@@ -1592,7 +1749,9 @@ export function apply(ctx) {
   lifecycle.disposers.push(webServerService.register({
     kind: 'exact',
     path: '/__dsh-llm-wiki/graph-node',
+    auth: 'anonymous',
     async handler(req, res) {
+      if (!hasStudioToken(req)) { rejectInvalidStudioToken(res, '图谱'); return }
       res.setHeader('content-type', 'application/json; charset=utf-8')
       res.setHeader('cache-control', 'no-store')
       try {
@@ -1644,9 +1803,9 @@ export function apply(ctx) {
 function graphUrlFor(ctx) {
   try {
     const origin = ctx?.webServer?.getOrigin?.()
-    if (!origin) return null
+    if (!origin || !ctx?.studioToken) return null
     const fixed = String(origin).replace(/\/\/(0\.0\.0\.0|\[::\]|::)/, '//127.0.0.1')
-    return fixed.replace(/\/+$/, '') + '/__dsh-llm-wiki/graph'
+    return fixed.replace(/\/+$/, '') + '/__dsh-llm-wiki/graph?token=' + encodeURIComponent(ctx.studioToken)
   } catch {
     // getOrigin 在 listen 之前会抛错，此时前端显示“尚未就绪”
     return null
@@ -2599,6 +2758,8 @@ export async function handleApi(ctx, action, payload) {
       return {
         activeVault: currentVault(ctx),
         vaults: cfg.vaults ?? [],
+        fixedVault: cfg.fixedVault ?? null,
+        bindMode: cfg.fixedVault ? 'fixed' : 'workspace',
         llm: cfg.llm ?? null,
         agentEnabled: cfg.agentEnabled === true,
         settings: readSettings(),
@@ -2850,13 +3011,12 @@ export async function handleApi(ctx, action, payload) {
       return { agentEnabled: payload.enabled === true }
     }
     case 'setVault': {
-      const vault = payload?.vault
+      const vault = normalizeVaultPath(payload?.vault)
       if (!vault) throw new Error('vault 必填')
-      // 写进 activeVault + vaults 列表（去重）
+      // 只改「无会话上下文时的默认库」；会话里一律按工作区走，要全局覆盖请用「固定」。
       const cfg = readPluginConfig()
       const vaults = cfg.vaults ?? []
-      const exists = vaults.find((v) => v.path === vault)
-      if (!exists) {
+      if (!vaults.some((v) => sameVaultPath(v.path, vault))) {
         vaults.push({ path: vault, name: payload.name ?? path.basename(vault), addedAt: new Date().toISOString() })
       }
       writePluginConfig({ activeVault: vault, vaults })
@@ -2876,6 +3036,24 @@ export async function handleApi(ctx, action, payload) {
     case 'setActiveVault': {
       writePluginConfig({ activeVault: payload.path })
       return { activeVault: payload.path }
+    }
+    case 'setFixedVault': {
+      // null/空串 = 取消固定，回到「跟随工作区」。
+      const raw = payload?.path
+      if (raw === null || raw === undefined || String(raw).trim() === '') {
+        writePluginConfig({ fixedVault: null })
+        return { fixedVault: null }
+      }
+      if (!path.isAbsolute(String(raw))) throw new Error('固定库必须是绝对路径')
+      const fixed = normalizeVaultPath(raw)
+      if (!fixed) throw new Error('固定库路径无效')
+      const cfg = readPluginConfig()
+      const vaults = cfg.vaults ?? []
+      if (!vaults.some((v) => sameVaultPath(v.path, fixed))) {
+        vaults.push({ path: fixed, name: payload.name ?? path.basename(fixed), addedAt: new Date().toISOString() })
+      }
+      writePluginConfig({ fixedVault: fixed, vaults })
+      return { fixedVault: fixed, vaults }
     }
     case 'renameVault': {
       const cfg = readPluginConfig()

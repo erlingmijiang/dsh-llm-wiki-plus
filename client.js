@@ -413,11 +413,8 @@
       // /__dsh-llm-wiki/graph 路由在真正的浏览器视口里渲染，这里只留入口。
       function GraphView(props) {
         var _c = useState(''), copied = _c[0], setCopied = _c[1]
-        // 桌面壳里 location.origin 是 dsh-app://，浏览器打不开；优先用 Host 给的本机 http 地址。
-        var fallback = (typeof location !== 'undefined' && /^https?:$/.test(location.protocol))
-          ? location.origin + '/__dsh-llm-wiki/graph'
-          : ''
-        var url = props.graphUrl || fallback
+        // 桌面壳里 location.origin 是 dsh-app://，浏览器打不开；只用 Host 下发、带插件 token 的本机 http 地址。
+        var url = props.graphUrl || ''
         var open = function () {
           if (!url) { setCopied('地址还没就绪，稍后重试'); return }
           api('openGraph').then(function (r) {
@@ -803,7 +800,7 @@
           h('div', { key: 'graphnote', style: card({ marginBottom: 10 }) }, [
             h('div', { key: 't', style: { fontWeight: 600, fontSize: 13.5, marginBottom: 6 } }, '图谱在独立页面里显示'),
             h('div', { key: 'd', style: { fontSize: 12.5, color: MUTED, lineHeight: 1.85 } },
-              '节点标签开关、节点上限、类型筛选和搜索都在「图谱」页打开后的浏览器页面里调整，不在这里配置。页面地址固定为 /__dsh-llm-wiki/graph，只要 DSH 在运行就能打开。'),
+              '节点标签开关、节点上限、类型筛选和搜索都在「图谱」页打开后的浏览器页面里调整，不在这里配置。入口地址由 Host 每次签发（带插件 token），只要 DSH 在运行就能打开。'),
           ]),
           h('div', { key: 'sec3', style: { fontWeight: 650, margin: '14px 0 8px' } }, '摄入：并发'),
           h('div', { key: 'conc', style: card({ marginBottom: 10 }) }, [
@@ -1171,6 +1168,22 @@
         var switchVault = function (p) {
           api('setActiveVault', { path: p }).then(function (r) { if (r.ok) { setShowVaults(false); setDraft(p); loadCfg() } })
         }
+        // 库 = 工作区。默认跟随会话工作区；只有显式「固定」才全局锁到一个库。
+        var toggleFixed = function () {
+          if (cfg && cfg.fixedVault) {
+            api('setFixedVault', { path: null }).then(function (r) {
+              if (!r.ok) { setErr(r.error || '保存失败'); return }
+              setErr(''); loadCfg()
+            }).catch(function (e) { setErr(String(e)) })
+            return
+          }
+          var p = String(draft || '').trim() || (cfg && cfg.activeVault) || ''
+          if (!p) { setErr('先填写要固定的库目录'); return }
+          api('setFixedVault', { path: p }).then(function (r) {
+            if (!r.ok) { setErr(r.error || '保存失败'); return }
+            setErr(''); loadCfg()
+          }).catch(function (e) { setErr(String(e)) })
+        }
         var removeVault = function (v) {
           var label = v.name || v.path
           if (!window.confirm('仅从列表移除「' + label + '」？\n\n不会删除磁盘上的任何文件，之后可以重新添加。')) return
@@ -1202,6 +1215,17 @@
             h('button', { key: 'new', onClick: newVault, disabled: loading, style: btn('secondary', loading), title: '把一个新的空白文件夹初始化为 wiki 仓库' }, '新建'),
             h('button', { key: 'open', onClick: openVault, disabled: loading, style: btn('secondary', loading), title: '直接打开已建立的 wiki 仓库（不重新初始化）' }, '打开'),
             cfg && cfg.vaults && cfg.vaults.length > 1 ? h('button', { key: 'sw', onClick: function () { setShowVaults(!showVaults) }, style: btn('secondary') }, '切换库 (' + cfg.vaults.length + ')') : null,
+          ]),
+          h('div', { key: 'bind', style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', fontSize: 12, color: MUTED } }, [
+            h('span', { key: 't' },
+              cfg && cfg.fixedVault
+                ? '已固定到该库：会话里不再跟随工作区（只有取消固定才恢复）'
+                : '跟随工作区：会话里 Agent 只读写当前工作区；这里填的目录只在没有会话上下文的工作台里当默认库'),
+            cfg ? h('button', {
+              key: 'b', onClick: toggleFixed,
+              style: Object.assign(btn('secondary'), { padding: '2px 8px', fontSize: 11.5 }),
+              title: cfg.fixedVault ? '取消固定，回到跟随工作区' : '把当前库固定下来，覆盖所有会话的工作区绑定',
+            }, cfg.fixedVault ? '取消固定' : '固定到当前库') : null,
           ]),
           showVaults && cfg && cfg.vaults ? h('div', { key: 'vl', style: card({ marginBottom: 12, padding: 0 }) },
             cfg.vaults.map(function (v, i) {

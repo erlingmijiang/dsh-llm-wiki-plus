@@ -15,6 +15,13 @@ dist/
 .dsh/
 exports/
 
+# 本地凭据与机器配置（绝不入库）
+.env
+.env.*
+config.json
+github-key
+npm-key.txt
+
 # P0 本地测试库与报告（脚本和黄金集入库）
 .p0-benchmark/
 

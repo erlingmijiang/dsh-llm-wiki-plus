@@ -9,7 +9,7 @@
       config:
         id: llm-wiki-steward
         name: LLM Wiki 管家
-        description: 首次进入工作区时介绍并初始化 LLM Wiki，协助设置 Profile/目录规则；本体与断言仍走人工闸门。
+        description: 库 = 当前工作区：首次进入工作区时介绍并初始化 LLM Wiki，协助设置 Profile/目录规则；本体与断言仍走人工闸门。
         order: 94
         plugins:
           - id: persona

@@ -3,14 +3,28 @@
 > 目标：新工作区第一次打开时，由 Agent 主动完成「认识这个库 → 初始化目录 → 介绍功能 → 协助设置本体/目录规则」，而不是让用户先读一篇长文档。  
 > **已加入 `cordis.patch.yml`，注册为可选预设 `llm-wiki-steward`（界面名「LLM Wiki 管家」，order 94）。它只在新会话被手动选择时生效，不会自动创建/启动会话；也不会触碰 dsh-master 的总管预设。**
 
+## 库 = 工作区
+
+早期实现把「库目录」做成插件级全局单值（`config.json` 的 `activeVault`），与会话 cwd 解耦：Agent 在 A 工作区说话，工具却读写 B 库。现在的规则：
+
+1. 工具调用一律用**会话工作区**（`agent.session.header.cwd`）当库根，经 `AsyncLocalStorage` 带进 `requireVault`；优先级 `fixedVault` > 工作区 > `activeVault` > `DSH_LLM_WIKI_VAULT`。
+2. 工作区还不是库（无 `.wiki/`、无 `notes/`）时，工具明确拒绝（`VAULT_NOT_READY`），提示去「知识库设定」初始化本工作区，**不静默落到别的库**。
+3. 面板里的「固定到当前库」是唯一能全局覆盖工作区绑定的入口；取消固定即回到跟随工作区。
+4. 管家开场时会自动把 `activeVault` 对齐到会话工作区（无会话上下文的工作台/HTTP 才能看到同一个库），并换掉 notes watcher 的根。
+
 ## 触发方式
 
-参考 `dsh-master` 的机制：预设本身是一个 `@deepseek-ai/dsh-agent-preset` 插件行；用户在新建会话时选择「LLM Wiki 管家」，或在某个工作区第一次运行时由宿主的 workspace 生命周期投递一条开场消息。不要在插件加载时无提示地抢占当前会话。
+预设本身是一个 `@deepseek-ai/dsh-agent-preset` 插件行。宿主在两个点唤醒第一轮：
+
+1. `agent/created`：新建会话时已选好「LLM Wiki 管家」；预设服务晚就绪时短轮询最多 10 × 250ms 补触发。
+2. `session/event` 的 `agent-preset/selected`：在**已有会话里**切到管家 —— 早期版本只认 `startup`，这一步会静默不触发，是「没开场白」的直接原因。
+
+两条路径都按会话 id 去重；会话里已经出现过 `user/message` 就不再自我介绍（切预设只补库对齐，不插话）。不要在插件加载时无提示地抢占当前会话。
 
 ## 开场协议
 
-1. 读取 `.wiki/profile.json`、`.wiki/ontology.yaml`、`notes/` 是否存在；只读，不写入。
-2. 若没有 Profile：用 3 个问题确认学科/用途/材料类型，生成 Profile 草案，等用户确认后再写入。
+1. 只认会话工作区这一个目录；读取 `.wiki/profile.json`、`.wiki/ontology.yaml`、`notes/` 是否存在；只读，不写入。
+2. 若没有 Profile：用 3 个问题确认学科/用途/材料类型（领域 / 用途 / 材料类型），生成 Profile 草案，等用户确认后再写入。
 3. 若已有 Profile：用一句话说明当前库的领域、类数量、断言数、待同步数，不要重复初始化。
 4. 给出三个下一步按钮式选项：`先摄入一篇材料`、`检查目录规则`、`打开使用百科`。
 5. 任何本体/既有断言变更仍走「警告 → 差异 → 手敲确认句」；首次引导不能绕过人工闸门。

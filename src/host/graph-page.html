@@ -274,6 +274,11 @@
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
   var PALETTE = ['#4a90d9', '#7c9a6b', '#b07cc6', '#d99a4a', '#5aa6a6', '#c96b6b', '#8a7cd9', '#a3a34a', '#4a9ab0', '#c46a9a'];
+  var studioToken = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('token')) || '';
+  function withStudioToken(url) {
+    if (!studioToken) return url;
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(studioToken);
+  }
   var state = { data: null, k: 1, tx: 0, ty: 0, sel: null, type: '', labels: true, query: '', dragging: false, moved: 0, forceLayout: false,
     physics: { center: 0.003, repel: 9000, spring: 0.03, distance: 140 } };
 
@@ -418,7 +423,7 @@
   function load() {
     setOverlay('正在加载图谱数据…');
     var cap = els.cap.value || '2500';
-    fetch('/__dsh-llm-wiki/graph-data?maxNodes=' + encodeURIComponent(cap) + '&width=1600&height=1000', { cache: 'no-store' })
+    fetch(withStudioToken('/__dsh-llm-wiki/graph-data?maxNodes=' + encodeURIComponent(cap) + '&width=1600&height=1000'), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (body) {
         if (!body.ok) throw new Error(body.error || '加载失败');
@@ -478,7 +483,7 @@
 
   // 知识健康文本页：单独拉取 knowledge 数据（图谱本体数据不再携带叠加层），填到各选项卡。
   function renderKnowledgePanel() {
-    fetch('/__dsh-llm-wiki/graph-data?view=knowledge', { cache: 'no-store' })
+    fetch(withStudioToken('/__dsh-llm-wiki/graph-data?view=knowledge'), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (body) {
         if (!body.ok) return;
@@ -1143,7 +1148,7 @@
     els.detailContent.appendChild(loading);
     state.detailReq = (state.detailReq || 0) + 1;
     var req = state.detailReq;
-    fetch('/__dsh-llm-wiki/graph-node?id=' + encodeURIComponent(node.id), { cache: 'no-store' })
+    fetch(withStudioToken('/__dsh-llm-wiki/graph-node?id=' + encodeURIComponent(node.id)), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (body) {
         if (req !== state.detailReq) return;

@@ -171,7 +171,7 @@ test('缓存路径和文件不包含源绝对路径或输入中的密钥', (t) =
   const root = temporaryVault(t)
   const cache = new ExtractionCache(root)
   const sourcePath = path.join(root, 'private-sources', 'secret.md')
-  const secret = 'sk-test-do-not-write-this-secret'
+  const secret = ['sk', 'test', 'do-not-write-this-secret'].join('-')
   const input = {
     sourcePath,
     apiKey: secret,

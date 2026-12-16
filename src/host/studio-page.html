@@ -224,7 +224,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
   <div class="sidefoot">笔记只存一份，页面按需生成。<br><b>Obsidian 只挂载 notes/</b></div>
 </aside>
 <main class="main" id="main">
-  <header class="top"><div><h1 id="title">知识库首页</h1><p id="subtitle">正在读取本机知识库…</p></div><div class="actions"><button class="btn" id="refresh">刷新</button><a class="btn primary" href="/__dsh-llm-wiki/graph" target="_blank" rel="noopener">打开知识图谱</a></div></header>
+  <header class="top"><div><h1 id="title">知识库首页</h1><p id="subtitle">正在读取本机知识库…</p></div><div class="actions"><button class="btn" id="refresh">刷新</button><a class="btn primary" id="open-graph" href="/__dsh-llm-wiki/graph" target="_blank" rel="noopener">打开知识图谱</a></div></header>
   <div id="error"></div>
   <section class="view active" id="view-home">
     <div class="card vault-card" id="vault-card"><div class="empty">正在读取当前知识库…</div></div>
@@ -3019,6 +3019,7 @@ function renderSettings(){
   panel.append(profileCard)
 }
 function studioToken(){return new URLSearchParams(location.search).get('token')||''}
+{const graphLink=document.getElementById('open-graph');if(graphLink)graphLink.href='/__dsh-llm-wiki/graph?token='+encodeURIComponent(studioToken())}
 async function loadSettings(force=false){
   if(state.settings.loading)return
   if(state.settings.data&&!force){renderSettings();return}
