@@ -5,8 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { openVault } from '../lib.js'
-import { readOntology } from '../ontology.js'
-import { loadNotesPolicy } from '../notes-policy.js'
+import { readOntology, writeOntology } from '../ontology.js'
+import { loadNotesPolicy, saveNotesPolicy } from '../notes-policy.js'
 import {
   applyProfileBundle,
   coffeeOntology,
@@ -16,6 +16,7 @@ import {
   getProfilePreset,
   importProfileBundle,
   profileBundle,
+  profilePromptContext,
   profilePromptContextFrom,
   readProfile,
 } from '../profile.js'
@@ -45,6 +46,35 @@ test('未初始化库默认展示通用 Profile，而不是私用本体', (t) =>
   assert.ok(bundle.ontology.classes.Thing)
   assert.equal(bundle.ontology.classes.Paper, undefined)
   assert.equal(bundle.notesPolicy.default, 'note')
+})
+
+test('旧版库（无 profile.json 但已有本体/分类策略/数据）识别为已初始化且不写盘', (t) => {
+  const { root } = temp(t)
+  writeOntology(root, {
+    version: 1,
+    classes: { Thing: { parent: null }, Paper: { parent: 'Thing' } },
+    properties: { uses: { domain: ['Paper'], range: ['Paper'], conflict: 'supersede' } },
+    invariants: [],
+  })
+  saveNotesPolicy(root, {
+    version: 1,
+    default: 'exclude',
+    rules: [{ match: '【*', class: 'note', reason: 'prefix-note' }],
+    classes: { note: { authority: 1, freshnessDays: 180 } },
+  })
+  assert.equal(readProfile(root), null)
+  const bundle = profileBundle(root)
+  assert.equal(bundle.exists, true)
+  assert.equal(bundle.legacy, true)
+  assert.equal(bundle.profile.onboarding.completed, true)
+  assert.equal(bundle.profile.name, path.basename(root))
+  assert.ok(bundle.ontology.classes.Paper)
+  assert.equal(bundle.notesPolicy.default, 'exclude')
+  assert.ok(bundle.notesPolicy.rules.some((rule) => rule.match === '【*'))
+  assert.equal(readProfile(root), null, '读取旧版库不得自动写 profile.json')
+  const context = profilePromptContext(root)
+  assert.ok(context.classes.includes('Paper'))
+  assert.ok(context.predicates.includes('uses'))
 })
 
 test('应用 Profile：写入 profile/ontology/notes-policy/purpose，分类默认不再依赖私用前缀', async (t) => {

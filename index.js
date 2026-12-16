@@ -36,7 +36,6 @@ import {
   profileBundle,
   profileDiffSummary,
   profilePromptContext,
-  readProfile,
 } from './src/core/profile.js'
 import { classifyNotesTree, normalizeNotesPolicy } from './src/core/notes-policy.js'
 import {
@@ -295,12 +294,15 @@ function requireVault() {
 }
 
 /** 管家开场白：把「当前工作区 = 库根」写进第一条消息，避免它去翻别的库。 */
-function stewardOpeningText(vault) {
+export function stewardOpeningText(vault) {
   const lines = ['【LLM Wiki 管家启动】不需要用户再发第一句话，请现在开始首次使用流程：']
   if (vault) {
-    const profile = isWikiVaultDir(vault) ? readProfile(vault) : null
+    const bundle = isWikiVaultDir(vault) ? profileBundle(vault) : null
+    const profile = bundle?.profile ?? null
     const state = profile
-      ? `已建库（Profile：${profile.name || profile.domain || '未命名'}）`
+      ? (bundle.legacy
+          ? `已初始化（沿用旧版配置：${profile.name || profile.domain || '已有知识库'}；未要求重新初始化）`
+          : `已建库（Profile：${profile.name || profile.domain || '未命名'}）`)
       : isWikiVaultDir(vault)
         ? '已有 .wiki/ 或 notes/，但还没有 Profile'
         : '未初始化（既没有 .wiki/profile.json，也没有 notes/）'
@@ -311,8 +313,8 @@ function stewardOpeningText(vault) {
     lines.push('当前会话拿不到工作区路径：先向用户确认知识库目录，再继续。')
   }
   lines.push('1. 只读检查该目录下的 notes/、.wiki/profile.json、.wiki/ontology.yaml，判断是新库、旧库还是已有库。')
-  lines.push('2. 如果没有 Profile，先用 3 个问题确认领域、用途和材料类型，再给 Profile 草案；不要直接写盘（初始化写入由用户在「知识库设定」里确认）。')
-  lines.push('3. 如果已有 Profile，用一句话汇报库状态，并给三个下一步。')
+  lines.push('2. 如果库状态显示未初始化（既没有 Profile，也没有旧版本体/摄入记录），先用 3 个问题确认领域、用途和材料类型，再给 Profile 草案；不要直接写盘（初始化写入由用户在「知识库设定」里确认）。')
+  lines.push('3. 如果已有 Profile（包括沿用旧版配置的已有库），不要重新初始化；用一句话汇报库状态，并给三个下一步。')
   lines.push('4. 不自动研究、不写断言、不改本体；本体与断言变更仍走人工确认。')
   lines.push('5. 用中文，先结论后步骤，不要复述这段启动文本。')
   return lines.join('\n')
@@ -2615,7 +2617,7 @@ export async function handleApi(ctx, action, payload) {
     }
     case 'saveProfile': {
       const vault = requireVault(ctx)
-      const existing = readProfile(vault)
+      const existing = profileBundle(vault).exists
       if (existing && String(payload?.confirmPhrase ?? '').trim() !== PROFILE_EDIT_CONFIRM_PHRASE) {
         throw new Error('修改已有知识库设定需要完成警告、差异与确认句三步')
       }

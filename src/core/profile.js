@@ -3,9 +3,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { vaultPaths } from './store.js'
+import { vaultPaths, listClaimShards } from './store.js'
 import { BUILTIN_INVARIANTS, readOntology, validateAgainstOntology, writeOntology } from './ontology.js'
-import { defaultNotesPolicy, normalizeNotesPolicy, saveNotesPolicy } from './notes-policy.js'
+import { defaultNotesPolicy, loadNotesPolicy, normalizeNotesPolicy, saveNotesPolicy } from './notes-policy.js'
 import { writeSchema } from './schema-gen.js'
 
 export const PROFILE_SCHEMA = 'llm-wiki-profile'
@@ -264,6 +264,63 @@ export function readProfile(vaultRoot) {
   }
 }
 
+/**
+ * 旧版库（Profile 功能之前创建的库）没有 .wiki/profile.json，但已经有本体、笔记分类策略、
+ * state/ingest 记录或断言数据。这里只读地合成一份「沿用旧版配置」的 Profile，
+ * 让它们被识别为已初始化，不要求用户重新走一遍初始化向导，也不自动写盘。
+ */
+export function readLegacyVaultProfile(vaultRoot) {
+  const P = vaultPaths(vaultRoot)
+  if (!fs.existsSync(P.ontology)) return null
+  let legacy = false
+  try {
+    const markers = [
+      '.wiki/notes-policy.yaml',
+      '.wiki/notes-policy.json',
+      '.wiki/state.json',
+      '.wiki/ingest-ledger.jsonl',
+      '.wiki/config.json',
+      '.wiki/review/queue.jsonl',
+    ]
+    legacy = markers.some((rel) => fs.existsSync(path.join(vaultRoot, rel)))
+    if (!legacy && fs.existsSync(P.entities) && fs.statSync(P.entities).size > 0) legacy = true
+    if (!legacy && listClaimShards(vaultRoot).length > 0) legacy = true
+  } catch {
+    return null
+  }
+  if (!legacy) return null
+
+  let policy
+  try {
+    policy = loadNotesPolicy(vaultRoot, { create: false })
+  } catch {
+    policy = defaultNotesPolicy()
+  }
+  let purpose = ''
+  try {
+    if (fs.existsSync(P.purpose)) purpose = fs.readFileSync(P.purpose, 'utf8').trim().slice(0, 2000)
+  } catch { /* 读取失败时保持空目的 */ }
+  const name = path.basename(path.resolve(vaultRoot)) || '已有知识库'
+  return normalizeProfile({
+    schema: PROFILE_SCHEMA,
+    version: PROFILE_VERSION,
+    preset: 'legacy',
+    name,
+    domain: '沿用旧版知识库配置',
+    description: '该库创建于 Profile 功能之前，当前沿用现有本体、笔记分类策略与摄入记录；未自动改写任何旧文件。',
+    purpose,
+    language: 'zh-CN',
+    classification: policy,
+    extraction: { instructions: '', entityHints: [], maxClaimsPerChunk: 12 },
+    onboarding: { completed: true, completedAt: null },
+  })
+}
+
+/** 读取当前生效的 Profile：优先显式 profile.json，否则只读兼容旧版库。 */
+export function readEffectiveProfile(vaultRoot) {
+  return readProfile(vaultRoot) ?? readLegacyVaultProfile(vaultRoot)
+}
+
 function writeJsonAtomic(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
@@ -282,7 +339,8 @@ export function saveProfile(vaultRoot, input) {
 }
 
 export function profileBundle(vaultRoot) {
-  const profile = readProfile(vaultRoot)
+  const stored = readProfile(vaultRoot)
+  const profile = stored ?? readLegacyVaultProfile(vaultRoot)
   return {
     profile,
     ontology: profile
@@ -290,6 +348,7 @@ export function profileBundle(vaultRoot) {
       : genericOntology(),
     notesPolicy: profile?.classification ?? genericNotesPolicy(),
     exists: Boolean(profile),
+    legacy: !stored && Boolean(profile),
   }
 }
 
@@ -358,10 +417,9 @@ export function importProfileBundle(input, { preset = null } = {}) {
 }
 
 export function profilePromptContext(vaultRoot) {
-  const profile = readProfile(vaultRoot)
-  const ontology = profile
-    ? (readOntology(vaultRoot) ?? (profile.preset === 'coffee' ? coffeeOntology() : genericOntology()))
-    : genericOntology()
+  const bundle = profileBundle(vaultRoot)
+  const profile = bundle.profile
+  const ontology = bundle.ontology
   return profilePromptContextFrom(profile, ontology)
 }
 
