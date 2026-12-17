@@ -364,3 +364,52 @@ test('chunkNoteSections：超长段安全拆分，chunk 全局坐标与原文一
     assert.ok(!(/[\uD800-\uDBFF]/.test(before) && /[\uDC00-\uDFFF]/.test(after)), '不得拆开代理对')
   }
 })
+
+test('真实 openVault：同步中取消返回 cancelled，不写 failed changeset，笔记保持 dirty', async (t) => {
+  const { root, wiki, record } = temporaryVault(t)
+  const controller = new AbortController()
+  const llm = async ({ phase }) => {
+    if (phase === 'outline') {
+      controller.abort()
+      const error = new Error('同步已停止（当前模型请求已取消）')
+      error.code = 'SYNC_CANCELLED'
+      throw error
+    }
+    return { claims: [] }
+  }
+  const result = await syncNoteIncremental(wiki, record.noteId, {
+    llm,
+    model: 'fake',
+    provider: 'fake',
+    signal: controller.signal,
+  })
+  assert.equal(result.status, 'cancelled')
+  assert.equal(result.cancelled, true)
+  assert.equal(result.code, 'SYNC_CANCELLED')
+  assert.equal(getNote(root, record.noteId).status, 'dirty', '被停止的笔记不能标为 clean')
+  assert.equal(listChangesets(root).some((item) => item.status === 'failed'), false, '用户主动停止不应记为失败')
+})
+
+test('真实 openVault：syncDirtyNotes 取消后停在当前笔记边界，不再调用下一篇模型', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-note-sync-cancel-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const wiki = openVault(root, { autoInit: true })
+  fs.mkdirSync(path.join(root, 'notes', NOTE_DIR), { recursive: true })
+  fs.writeFileSync(path.join(root, 'notes', NOTE_DIR, 'a.md'), INITIAL, 'utf8')
+  fs.writeFileSync(path.join(root, 'notes', NOTE_DIR, 'b.md'), '# Gamma\nGamma 使用缓存。\n', 'utf8')
+  const indexed = reconcileNotesIndex(root, null, { notesRoot: path.join(root, 'notes') })
+  const controller = new AbortController()
+  const counter = { calls: 0 }
+  const results = await syncDirtyNotes(wiki, {
+    ...syncOptions(counter),
+    signal: controller.signal,
+    onProgress: (patch) => {
+      if (patch.done === 1 && !controller.signal.aborted) controller.abort()
+    },
+  })
+  assert.equal(results.length, 1, '取消后不应继续处理第二篇笔记')
+  assert.equal(results[0].status, 'ok')
+  assert.equal(getNote(root, indexed.notes[0].noteId).status, 'clean')
+  assert.equal(getNote(root, indexed.notes[1].noteId).status, 'dirty')
+  assert.ok(counter.calls >= 2)
+})

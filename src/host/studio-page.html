@@ -306,7 +306,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
   </section>
   <section class="view" id="view-health">
     <div class="section card"><h2>同步健康</h2><p class="sub">watcher 只更新笔记结构索引；语义同步由你手动发起。changeset、seq 与 render-stale 在这里可见。</p><div class="health" id="health-list"></div>
-      <div class="settings-actions"><select class="select" id="sync-model" title="同步使用的模型" style="max-width:240px"><option value="">选择同步模型</option></select><button class="btn primary" id="sync-dirty">同步全部待同步笔记</button><span class="muted" id="sync-hint" style="font-size:12px;align-self:center"></span><button class="btn" id="changes-refresh">刷新变更记录</button></div>
+      <div class="settings-actions"><select class="select" id="sync-model" title="同步使用的模型" style="max-width:240px"><option value="">选择同步模型</option></select><button class="btn primary" id="sync-dirty">同步全部待同步笔记</button><button class="btn" id="sync-stop" disabled>停止同步</button><span class="muted" id="sync-hint" style="font-size:12px;align-self:center"></span><button class="btn" id="changes-refresh">刷新变更记录</button></div>
       <div class="sync-progress" id="sync-progress" hidden><div class="sync-bar"><span id="sync-bar-fill"></span></div><div class="sync-meta" id="sync-meta"></div></div>
       <div class="settings-status" id="sync-status"></div><div id="version-summary" class="settings-current"></div><div class="kh-list" id="changes-list"></div>
     </div>
@@ -611,7 +611,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
 </div>
 <script>
 const PROFILE_EDIT_CONFIRM_PHRASE = '我已知且确认修改本体规则所可能导致的潜在影响和风险'
-const state={data:null,view:'home',query:'',filter:'all',syncModels:[],syncModel:'',settings:{data:null,models:[],loading:false,saving:false,autoBound:false,autoTimer:null,pending:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],ignored:[],ignoredEntries:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
+const state={data:null,view:'home',query:'',filter:'all',syncModels:[],syncModel:'',syncStopRequested:false,settings:{data:null,models:[],loading:false,saving:false,autoBound:false,autoTimer:null,pending:false},profile:{bundle:null,presets:[],draft:null,loading:false,saving:false,testing:false,editing:false,guardOpen:false},notesRules:{loading:false,saving:false,policy:null,models:[],draft:null},intake:{loaded:false,loading:false,starting:false,candidates:[],ignored:[],ignoredEntries:[],needsProcessing:[],rootFiles:[],unmatched:[],jobs:[],models:[],selected:new Set(),query:'',filter:'all',model:'',allowReprocess:false,jobDom:new Map()}}
 const $=id=>document.getElementById(id)
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild);return n}
@@ -793,6 +793,11 @@ function renderHealth(){
   clear($('version-summary')).append(node('span','',`当前 seq ${version.seq??0} · ${version.renderStale===null?'版本基线待建立（暂不能判断是否过期）':version.renderStale?'页面待重建（render-stale）':'页面与当前断言一致'} · watcher ${version.watcher?.watchState||'未启动'}`))
   const pendingSync=state.data.sync?.pendingCount??0
   $('sync-dirty').disabled=!(pendingSync>0)||state.syncRunning===true
+  const stopButton=$('sync-stop')
+  if(stopButton){
+    stopButton.disabled=state.syncRunning!==true||state.syncStopRequested===true
+    stopButton.textContent=state.syncStopRequested?'正在停止…':'停止同步'
+  }
   // 常驻说明：按钮为什么不能点，一眼能看见，不再「点了没反应」。
   $('sync-hint').textContent=pendingSync>0?`${pendingSync} 篇待同步`:'0 篇待同步（watcher 已对齐，无需操作）'
   const changes=clear($('changes-list'))
@@ -1057,18 +1062,24 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
   // 批量同步进度：Host 只在内存记状态，这里每秒轮询画进度条，长任务不再是黑盒。
   function renderSyncProgress(status) {
     const running = status?.running === true
+    const stateName = status?.status || (running ? 'running' : '')
+    const cancelled = stateName === 'cancelled'
+    const cancelling = running && (stateName === 'cancelling' || status?.cancelRequested === true)
     const total = Number(status?.total) || 0
     const done = Number(status?.done) || 0
     const failed = Number(status?.failed) || 0
-    const visible = running || done > 0 || Boolean(status?.finishedAt)
+    const visible = running || done > 0 || Boolean(status?.finishedAt) || cancelled
     $('sync-progress').hidden = !visible
     const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
     $('sync-bar-fill').style.width = percent + '%'
     const parts = []
-    if (running) parts.push(total > 0 ? `已处理 ${done}/${total} 篇` : '正在扫描待同步笔记…')
+    if (running) {
+      if (cancelling) parts.push('正在停止（取消当前模型请求）…')
+      else parts.push(total > 0 ? `已处理 ${done}/${total} 篇` : '正在扫描待同步笔记…')
+    } else if (cancelled) parts.push(`已停止：已完成 ${done}/${total} 篇，剩余未处理`)
     else if (total > 0) parts.push(`已完成 ${done}/${total} 篇`)
     if (failed > 0) parts.push(`失败 ${failed} 篇`)
-    if (running && status?.current) parts.push('当前：notes/' + status.current)
+    if (running && !cancelling && status?.current) parts.push('当前：notes/' + status.current)
     if (!running && status?.error) parts.push('错误：' + status.error)
     $('sync-meta').textContent = parts.join(' · ')
     $('sync-meta').classList.toggle('bad', failed > 0 || Boolean(status?.error))
@@ -1086,6 +1097,7 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
       const s=body?.ok?body.result:null
       if(!s?.running){ $('sync-progress').hidden=true; return }
       state.syncRunning=true
+      state.syncStopRequested=s.cancelRequested===true
       renderSyncProgress(s)
       if(state.data) renderHealth()
       const timer=setInterval(async()=>{
@@ -1096,7 +1108,10 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
         if(st.running) return
         clearInterval(timer)
         state.syncRunning=false
-        if(st.total>0) toast(`同步已结束：${st.total-(st.failed||0)} 篇成功，${st.failed||0} 篇失败。`,st.failed?'err':'ok')
+        state.syncStopRequested=false
+        if(state.data) renderHealth()
+        if(st.status==='cancelled') toast('同步已停止。已处理的笔记保留，未处理的仍待同步。','info')
+        else if(st.total>0) toast(`同步已结束：${st.total-(st.failed||0)} 篇成功，${st.failed||0} 篇失败。`,st.failed?'err':'ok')
         await load()
       },1000)
     }catch{ /* 恢复进度失败不影响页面其余功能 */ }
@@ -1108,6 +1123,7 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     if (!(pendingCount > 0)) { toast('当前没有待同步的笔记；watcher 已对齐。', 'info'); return }
     if (!window.confirm(`将串行处理 ${pendingCount} 篇待同步/已删除笔记。只有变化段会调用模型，detached 只出审阅提案。确认开始？`)) return
     state.syncRunning = true
+    state.syncStopRequested = false
     $('sync-status').classList.remove('error')
     $('sync-status').textContent = '正在逐篇同步，请保持 Studio 打开…'
     state.syncStatus = { running: true, total: pendingCount, done: 0, failed: 0, current: null }
@@ -1119,6 +1135,16 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
       const body = await dshApi('syncNote', { allDirty: true, provider: parts[0], model: parts[1] })
       if (!body.ok) throw new Error(body.error || '同步失败')
       await pollNoteSync()
+      const finalStatus = state.syncStatus || {}
+      if (finalStatus.status === 'cancelled') {
+        const done = Number(finalStatus.done) || 0
+        const total = Number(finalStatus.total) || pendingCount
+        const failed = Number(finalStatus.failed) || 0
+        $('sync-status').textContent = `同步已停止：已完成 ${done}/${total} 篇${failed ? `，失败 ${failed} 篇` : ''}。已完成的笔记保留，其余仍待同步。`
+        toast('同步已停止。已处理的笔记保留，未处理的仍待同步。', 'info')
+        await load()
+        return
+      }
       const rows = Array.isArray(body.result) ? body.result : [body.result]
       const failed = rows.filter((row) => row?.status === 'failed').length
       $('sync-status').textContent = `同步结束：${rows.length - failed} 篇成功，${failed} 篇失败。`
@@ -1132,7 +1158,31 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
     } finally {
       clearInterval(timer)
       state.syncRunning = false
+      state.syncStopRequested = false
       if (state.data) renderHealth()
+    }
+  }
+  async function stopNoteSync() {
+    if (!state.syncRunning || state.syncStopRequested) return
+    state.syncStopRequested = true
+    $('sync-status').classList.remove('error')
+    $('sync-status').textContent = '正在停止同步：取消当前模型请求，已完成部分保留…'
+    renderHealth()
+    try {
+      const body = await dshApi('cancelNoteSync', {})
+      if (!body.ok) throw new Error(body.error || '停止失败')
+      if (!body.result?.cancelled) {
+        state.syncStopRequested = false
+        renderHealth()
+        toast('同步任务已经结束。', 'info')
+        await pollNoteSync()
+      }
+    } catch (error) {
+      state.syncStopRequested = false
+      renderHealth()
+      $('sync-status').classList.add('error')
+      $('sync-status').textContent = '停止失败：' + error.message
+      toast('停止失败：' + error.message, 'err')
     }
   }
   async function revertChange(change) {
@@ -1149,6 +1199,7 @@ setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
   }
   $('sync-model').addEventListener('change', function () { state.syncModel = this.value })
   $('sync-dirty').addEventListener('click', syncAllDirty)
+  $('sync-stop').addEventListener('click', stopNoteSync)
   $('changes-refresh').addEventListener('click', load)
 
   // ── P2-6/8 + P3：主题导航 / 技能导出 / 压缩提案 / 待复验 ──

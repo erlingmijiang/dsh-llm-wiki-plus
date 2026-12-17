@@ -294,6 +294,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
         metadata: { chunkIndex: i, chunkLength: chunk.text.length, sourceLength: identity.length },
       })
     } catch (err) {
+      if (err?.code === 'SYNC_CANCELLED' || opts.signal?.aborted) throw err
       recordCost(vaultRoot, {
         operation: 'ingest_extract',
         source: sourceRel,
@@ -347,6 +348,11 @@ export async function ingestSource(wiki, sourceRel, opts) {
   // 5.5 二阶段提炼与压缩：跨块合并去重 →（超阈值）模型压缩遍 → 单源上限 → 摘要页。
   // 长篇论文不再把每块原始断言直接堆进库：先合并同 (s,p,o)，再让模型压缩冗余、产出摘要。
   report(88, '合并与压缩')
+  if (opts.signal?.aborted) {
+    const error = new Error('同步已停止（当前模型请求已取消）')
+    error.code = 'SYNC_CANCELLED'
+    throw error
+  }
   let consolidated = mergeClaims(newClaims)
   let digest = ''
   const claimKeyOf = (c) => `${c.s}|${c.p}|${typeof c.o === 'string' ? c.o : JSON.stringify(c.o)}`
@@ -392,6 +398,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
         digest = String(r.digest ?? '')
       }
     } catch (err) {
+      if (err?.code === 'SYNC_CANCELLED' || opts.signal?.aborted) throw err
       recordCost(vaultRoot, {
         operation: 'ingest_consolidate',
         source: sourceRel,
@@ -411,6 +418,11 @@ export async function ingestSource(wiki, sourceRel, opts) {
 
   // 6. 落库：每条断言走 wiki.assert（过闸门）
   report(90, '写入断言')
+  if (opts.signal?.aborted) {
+    const error = new Error('同步已停止（当前模型请求已取消）')
+    error.code = 'SYNC_CANCELLED'
+    throw error
+  }
   const written = []
   const reusedClaimIds = []
   const writeErrors = []

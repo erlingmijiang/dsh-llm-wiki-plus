@@ -30,6 +30,7 @@ export function makeIngestLlm(ctx, opts = {}) {
   const purpose = opts.purpose ?? 'wiki-ingest'
   const baseExtractTokens = normalizeBudget(opts.maxTokens, DEFAULT_EXTRACT_MAX_TOKENS)
   const profile = opts.profile ?? null
+  const signal = opts.signal ?? null
   const effortCache = new Map()
 
   async function effortFor(provider, model) {
@@ -49,12 +50,13 @@ export function makeIngestLlm(ctx, opts = {}) {
   }
 
   return async function llm({ phase, source, chunk, outline, priorClaims, classes, images }) {
+    throwIfAborted(signal)
     const provider = opts.model?.provider ?? await defaultProvider(ctx)
     const model = opts.model?.model ?? await defaultModel(ctx, provider)
     const effort = await effortFor(provider, model)
     const media = normalizeImages(images)
     const stream = (messages, maxTokens, reasoningEffort) => streamOnce(ctx, {
-      provider, model, messages, maxTokens, reasoningEffort, purpose,
+      provider, model, messages, maxTokens, reasoningEffort, purpose, signal,
     })
 
     if (phase === 'outline') {
@@ -92,6 +94,7 @@ export function makeIngestLlm(ctx, opts = {}) {
       return result
     }
     let last = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), baseExtractTokens, effort))
+    throwIfAborted(signal)
     attempts++
     let detection = detectClaimsOutput(last.text, source)
 
@@ -99,6 +102,7 @@ export function makeIngestLlm(ctx, opts = {}) {
       // 预算被推理吃光：加大预算再试一次（推理强度已是最低档，这里只加钱）。
       const retryBudget = Math.min(MAX_RETRY_MAX_TOKENS, Math.max(baseExtractTokens * 2, baseExtractTokens + 4096))
       const retry = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), retryBudget, effort))
+      throwIfAborted(signal)
       attempts++
       last = retry
       detection = detectClaimsOutput(last.text, source)
@@ -117,6 +121,7 @@ export function makeIngestLlm(ctx, opts = {}) {
     if (detection.claims.length === 0 && !detection.declaredEmpty && last.text.trim()) {
       // 有文字但没有可解析断言（散文/表格/坏 JSON）：带着「原文 + 上一次输出」再修一次。
       const repair = tally(await stream(buildRepairMessages({ source, chunk, previous: last.text, images: media, profile }), baseExtractTokens, effort))
+      throwIfAborted(signal)
       attempts++
       const repaired = detectClaimsOutput(repair.text, source)
       if (repaired.claims.length > 0 || repaired.declaredEmpty) {
@@ -141,11 +146,23 @@ export function makeIngestLlm(ctx, opts = {}) {
   }
 }
 
+function cancelledError() {
+  const error = new Error('同步已停止（当前模型请求已取消）')
+  error.code = 'SYNC_CANCELLED'
+  return error
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw cancelledError()
+}
+
 /** 固定格式的一次流式调用，收集文本、推理量、结束原因与诊断。 */
-async function streamOnce(ctx, { provider, model, messages, maxTokens, reasoningEffort, purpose }) {
+async function streamOnce(ctx, { provider, model, messages, maxTokens, reasoningEffort, purpose, signal }) {
   const request = { provider, model, messages, purpose }
   if (Number.isFinite(maxTokens) && maxTokens > 0) request.maxTokens = maxTokens
   if (reasoningEffort) request.reasoningEffort = reasoningEffort
+  if (signal) request.signal = signal
+  throwIfAborted(signal)
   let text = ''
   let reasoningChars = 0
   let finishReason = null
@@ -154,12 +171,28 @@ async function streamOnce(ctx, { provider, model, messages, maxTokens, reasoning
   const seenTypes = {}
   const iterator = ctx.llm.stream(request)[Symbol.asyncIterator]()
   let timer = null
+  let abortListener = null
+  let abortReject = null
+  let abortPromise = null
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`LLM 调用超时（${STREAM_TIMEOUT_MS / 1000}s）；已释放摄入队列，请检查模型 provider 或稍后重试`)), STREAM_TIMEOUT_MS)
   })
+  if (signal) {
+    abortPromise = new Promise((_, reject) => { abortReject = reject })
+    abortListener = () => {
+      if (abortReject) {
+        const reject = abortReject
+        abortReject = null
+        reject(cancelledError())
+      }
+    }
+    if (signal.aborted) abortListener()
+    else signal.addEventListener('abort', abortListener, { once: true })
+  }
   try {
     while (true) {
-      const next = await Promise.race([iterator.next(), timeout])
+      throwIfAborted(signal)
+      const next = await Promise.race(abortPromise ? [iterator.next(), timeout, abortPromise] : [iterator.next(), timeout])
       if (next.done) break
       const chunk = next.value
       seenTypes[chunk.type] = (seenTypes[chunk.type] ?? 0) + 1
@@ -176,15 +209,18 @@ async function streamOnce(ctx, { provider, model, messages, maxTokens, reasoning
           throw new Error(`LLM 调用失败：${chunk.reason.failure?.message ?? 'unknown'}`)
         }
         if (chunk.reason?.kind === 'aborted') {
+          if (signal?.aborted) throw cancelledError()
           throw new Error(`LLM 调用被取消：${chunk.reason.failure?.message ?? 'aborted'}`)
         }
       }
     }
   } catch (error) {
     try { await iterator.return?.() } catch { /* 释放底层流 */ }
+    if (signal?.aborted || error?.code === 'SYNC_CANCELLED') throw cancelledError()
     throw error
   } finally {
     clearTimeout(timer)
+    if (abortListener) signal?.removeEventListener('abort', abortListener)
   }
   return {
     text,

@@ -2826,8 +2826,15 @@ export async function handleApi(ctx, action, payload) {
       const vault = requireVault(ctx)
       const wiki = new Wiki(vault)
       const model = pickModel(payload)
+      const batch = payload?.allDirty === true
+      const controller = batch ? new AbortController() : null
       const options = {
-        llm: makeIngestLlm(ctx, { model, profile: profilePromptContext(vault) }),
+        llm: makeIngestLlm(ctx, {
+          model,
+          profile: profilePromptContext(vault),
+          ...(controller ? { signal: controller.signal } : {}),
+        }),
+        ...(controller ? { signal: controller.signal } : {}),
         provider: model?.provider,
         model: model?.model,
         alignmentBackend: alignmentBackendFor(ctx),
@@ -2852,6 +2859,8 @@ export async function handleApi(ctx, action, payload) {
         startedAt: new Date().toISOString(),
         finishedAt: null,
         error: null,
+        cancelRequested: false,
+        controller,
       }
       lifecycle.noteSync = state
       const onProgress = (patch) => {
@@ -2860,20 +2869,45 @@ export async function handleApi(ctx, action, payload) {
         if (Number.isFinite(patch.done)) state.done = patch.done
         if (patch.current !== undefined) state.current = patch.current
         if (patch.noteId) state.noteId = patch.noteId
-        if (patch.status) state.status = patch.status
+        if (patch.status) {
+          if (state.cancelRequested && state.running) state.status = 'cancelling'
+          else if (!(state.status === 'cancelling' && state.running)) state.status = patch.status
+        }
         if (patch.failed === true) state.failed += 1
       }
       try {
-        return await ingestSlot(readSettings().maxIngestConcurrency, () => syncDirtyNotes(wiki, { ...options, onProgress }))
+        const results = await ingestSlot(readSettings().maxIngestConcurrency, () => syncDirtyNotes(wiki, { ...options, onProgress }))
+        if (controller.signal.aborted) state.status = 'cancelled'
+        return results
       } catch (err) {
+        if (controller.signal.aborted || state.cancelRequested || err?.code === 'SYNC_CANCELLED') {
+          state.status = 'cancelled'
+          return []
+        }
         state.error = err.message
         throw err
       } finally {
         state.running = false
         state.finishedAt = new Date().toISOString()
         state.current = null
-        state.status = state.error ? 'failed' : 'done'
+        state.controller = null
+        if (state.cancelRequested || controller.signal.aborted || state.status === 'cancelled') {
+          state.error = null
+          state.status = 'cancelled'
+        } else {
+          state.status = state.error ? 'failed' : 'done'
+        }
       }
+    }
+    case 'cancelNoteSync': {
+      const state = globalThis.__dshLlmWikiPlusLifecycle?.noteSync ?? null
+      if (!state || state.running !== true) {
+        return { cancelled: false, running: false, status: 'idle' }
+      }
+      state.cancelRequested = true
+      state.status = 'cancelling'
+      try { state.controller?.abort() } catch { /* 取消请求失败不改变停止意图 */ }
+      return { cancelled: true, running: true, status: 'cancelling' }
     }
     case 'noteSyncStatus': {
       const state = globalThis.__dshLlmWikiPlusLifecycle?.noteSync ?? null
@@ -2887,6 +2921,7 @@ export async function handleApi(ctx, action, payload) {
         current: state.current ?? null,
         noteId: state.noteId ?? null,
         status: state.status ?? (state.running ? 'running' : 'done'),
+        cancelRequested: state.cancelRequested === true,
         startedAt: state.startedAt ?? null,
         finishedAt: state.finishedAt ?? null,
         error: state.error ?? null,

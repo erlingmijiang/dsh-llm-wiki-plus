@@ -172,3 +172,40 @@ test('多模态：extract 请求里带 image block（图片随笔记一起发送
   assert.equal(imageBlocks.length, 1)
   assert.equal(imageBlocks[0].attachment.attachmentId, 'att_img_1')
 })
+
+test('取消 signal：预取消直接拒绝，流中取消抛 SYNC_CANCELLED 且释放迭代器', async () => {
+  const { ctx, calls } = scriptedCtx([textAnswer(JSONL)])
+  const pre = new AbortController()
+  pre.abort()
+  await assert.rejects(
+    () => makeIngestLlm(ctx, { signal: pre.signal })({ phase: 'extract', source: SOURCE, chunk: CHUNK, outline: '', classes: [] }),
+    (error) => error.code === 'SYNC_CANCELLED',
+  )
+  assert.equal(calls.length, 0, '已取消时不应发起模型请求')
+
+  const controller = new AbortController()
+  let iteratorClosed = false
+  const ctx2 = {
+    llm: {
+      listProviders: async () => [{ id: 'p', name: 'P' }],
+      listModels: async () => [{ id: 'm', name: 'M' }],
+      stream(request) {
+        assert.equal(request.signal, controller.signal, 'signal 必须传给 DSH LLM 流')
+        return (async function* () {
+          try {
+            yield { type: 'block-start', index: 0, blockType: 'text' }
+            controller.abort()
+            yield { type: 'finish', reason: { kind: 'aborted' } }
+          } finally {
+            iteratorClosed = true
+          }
+        })()
+      },
+    },
+  }
+  await assert.rejects(
+    () => makeIngestLlm(ctx2, { signal: controller.signal })({ phase: 'extract', source: SOURCE, chunk: CHUNK, outline: '', classes: [] }),
+    (error) => error.code === 'SYNC_CANCELLED',
+  )
+  assert.equal(iteratorClosed, true, '取消时必须释放底层流迭代器')
+})

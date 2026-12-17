@@ -658,6 +658,28 @@ function failureResult(vaultRoot, record, options, error) {
   }
 }
 
+function cancelledError(message = '同步已停止（当前模型请求已取消）') {
+  const error = new Error(message)
+  error.code = 'SYNC_CANCELLED'
+  return error
+}
+
+function cancelledResult(record, message = '同步已停止（当前模型请求已取消）') {
+  return {
+    status: 'cancelled',
+    clean: false,
+    cancelled: true,
+    noteId: record.noteId,
+    path: record.path,
+    error: message,
+    code: 'SYNC_CANCELLED',
+    llmCalls: 0,
+    proposals: [],
+    duplicates: 0,
+    throttled: false,
+  }
+}
+
 /**
  * 同步单篇笔记。返回值始终带 noteId/status/seq；调用方输入错误与未知笔记会抛错，
  * 摄入、提案、状态或索引写入失败则记录 failed changeset 并返回 status=failed。
@@ -670,8 +692,10 @@ export async function syncNoteIncremental(wiki, reference, options = {}) {
   const target = options.chunkTargetChars ?? NOTE_SYNC_CHUNK_TARGET
   const promptVersion = options.promptVersion ?? INGEST_PROMPT_VERSION
   let state = null
+  const isCancelled = () => Boolean(options.signal?.aborted)
 
   try {
+    if (isCancelled()) return cancelledResult(record)
     if (typeof ingest !== 'function') throw fail('NOTE_SYNC_INGEST_INVALID', 'options.ingest 必须是函数')
     state = readNoteSyncState(vaultRoot, record.noteId)
     if (state) {
@@ -819,6 +843,7 @@ export async function syncNoteIncremental(wiki, reference, options = {}) {
 
     let ingestResult = null
     if (chunks.length) {
+      if (isCancelled()) throw cancelledError()
       ingestResult = await ingest(wiki, sourceRef, {
         force: true,
         resume: false,
@@ -827,12 +852,14 @@ export async function syncNoteIncremental(wiki, reference, options = {}) {
         outline: state?.outline ?? null,
         syncMode: true,
         llm: options.llm,
+        ...(options.signal ? { signal: options.signal } : {}),
         model: options.model,
         provider: options.provider,
         promptVersion,
         ...(options.alignmentBackend ? { alignmentBackend: options.alignmentBackend } : {}),
         ...(options.cache !== undefined ? { cache: options.cache } : {}),
       })
+      if (isCancelled()) throw cancelledError()
       if (ingestResult?.status === 'failed') {
         throw fail('NOTE_SYNC_INGEST_FAILED', ingestResult.error ?? 'ingest 返回 failed', { ingestResult })
       }
@@ -853,6 +880,7 @@ export async function syncNoteIncremental(wiki, reference, options = {}) {
     }
     const review = await emitProposals(vaultRoot, state, plans)
     const merged = await mergeClaimMappings(wiki, { ...record, sourceRef }, state, ingestResult ?? {}, chunks, tree)
+    if (isCancelled()) throw cancelledError()
     const newClaimOps = assertOps(merged.newIds, record, tree.sourceHash)
     const changeset = recordChangeset(vaultRoot, changesetInput(
       vaultRoot,
@@ -944,6 +972,9 @@ export async function syncNoteIncremental(wiki, reference, options = {}) {
       lastSeq: clean.lastSeq,
     }
   } catch (error) {
+    if (isCancelled() || error?.code === 'SYNC_CANCELLED') {
+      return cancelledResult(record, error instanceof Error ? error.message : undefined)
+    }
     return failureResult(vaultRoot, record, options, error instanceof Error ? error : new Error(String(error)))
   }
 }
@@ -959,6 +990,7 @@ export async function syncDirtyNotes(wiki, options = {}) {
   const pending = [...dirty, ...detached].filter((record, index, rows) => rows.findIndex((x) => x.noteId === record.noteId) === index)
   // 进度回调：Studio 用它绘制实时进度条（只在内存里，不落盘）。
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null
+  const isCancelled = () => Boolean(options.signal?.aborted)
   const report = (patch) => {
     if (!onProgress) return
     try { onProgress(patch) } catch { /* 进度回调不能影响同步 */ }
@@ -966,10 +998,24 @@ export async function syncDirtyNotes(wiki, options = {}) {
   report({ total: pending.length, done: 0, current: pending[0]?.path ?? null, status: 'running' })
   const results = []
   for (let index = 0; index < pending.length; index++) {
+    if (isCancelled()) {
+      report({ total: pending.length, done: index, current: pending[index]?.path ?? null, status: 'cancelled' })
+      break
+    }
     const record = pending[index]
     report({ total: pending.length, done: index, current: record.path ?? null, noteId: record.noteId, status: 'running' })
     const result = await syncNoteIncremental(wiki, record.noteId, options)
     results.push(result)
+    if (result?.status === 'cancelled' || isCancelled()) {
+      report({
+        total: pending.length,
+        done: result?.status === 'cancelled' ? index : index + 1,
+        current: record.path ?? null,
+        noteId: record.noteId,
+        status: 'cancelled',
+      })
+      break
+    }
     report({
       total: pending.length,
       done: index + 1,
