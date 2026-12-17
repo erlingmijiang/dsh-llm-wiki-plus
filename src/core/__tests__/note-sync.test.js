@@ -6,11 +6,13 @@ import path from 'node:path'
 
 import { openVault } from '../lib.js'
 import {
+  adoptIngestedNoteBaselines,
   chunkNoteSections,
   readNoteSyncState,
   syncDirtyNotes,
   syncNoteIncremental,
 } from '../note-sync.js'
+import { ledgerAppend } from '../ingest-ledger.js'
 import { buildDocumentTree } from '../document-tree.js'
 import {
   detachNote,
@@ -412,4 +414,63 @@ test('真实 openVault：syncDirtyNotes 取消后停在当前笔记边界，不�
   assert.equal(getNote(root, indexed.notes[0].noteId).status, 'clean')
   assert.equal(getNote(root, indexed.notes[1].noteId).status, 'dirty')
   assert.ok(counter.calls >= 2)
+})
+
+test('真实 openVault：已摄入且内容未改的笔记自动补基线，不再产生待同步模型任务', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-note-adopt-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const wiki = openVault(root, { autoInit: true })
+  fs.mkdirSync(path.join(root, 'notes', NOTE_DIR), { recursive: true })
+  fs.writeFileSync(path.join(root, 'notes', NOTE_DIR, 'a.md'), INITIAL, 'utf8')
+  fs.writeFileSync(path.join(root, 'notes', NOTE_DIR, 'b.md'), '# Gamma\nGamma 使用缓存。\n', 'utf8')
+  const indexed = reconcileNotesIndex(root, null, { notesRoot: path.join(root, 'notes') })
+  assert.equal(indexed.notes.filter((item) => item.status === 'dirty').length, 2)
+  for (const record of indexed.notes) {
+    const text = fs.readFileSync(path.join(root, record.path), 'utf8')
+    ledgerAppend(root, 'source_ingested', {
+      src: record.path,
+      hash: buildDocumentTree(text).sourceHash.replace(/^sha256:/, ''),
+      claimsWritten: 1,
+    })
+  }
+  const created = await adoptIngestedNoteBaselines(wiki, {
+    claims: [{
+      id: 'clm_baseline_test',
+      status: 'asserted',
+      ev: [{ src: indexed.notes[0].path, quote: 'Alpha 使用词频。' }],
+    }],
+  })
+  assert.equal(created.adopted, 2)
+  assert.equal(getNote(root, indexed.notes[0].noteId).status, 'clean')
+  assert.equal(getNote(root, indexed.notes[1].noteId).status, 'clean')
+  const state = readNoteSyncState(root, indexed.notes[0].noteId)
+  assert.ok(state.tree.segments.length > 0)
+  assert.equal(state.baseline.source, 'ingest-ledger')
+  assert.equal(state.claims.clm_baseline_test.sectionKeys.length > 0, true, '已有断言必须挂到对应段落')
+  const counter = { calls: 0 }
+  const results = await syncDirtyNotes(wiki, syncOptions(counter))
+  assert.equal(results.length, 0)
+  assert.equal(counter.calls, 0, '已补基线的未改笔记不得调用模型')
+})
+
+test('真实 openVault：补基线后真实修改的笔记仍会进入模型增量同步', async (t) => {
+  const { root, wiki, record, notePath } = temporaryVault(t)
+  ledgerAppend(root, 'source_ingested', {
+    src: record.path,
+    hash: buildDocumentTree(INITIAL).sourceHash.replace(/^sha256:/, ''),
+    claimsWritten: 1,
+  })
+  assert.equal((await adoptIngestedNoteBaselines(wiki)).adopted, 1)
+  assert.equal(getNote(root, record.noteId).status, 'clean')
+
+  fs.writeFileSync(notePath, UPDATED, 'utf8')
+  reconcileNotesIndex(root, null, { notesRoot: path.join(root, 'notes') })
+  assert.equal(getNote(root, record.noteId).status, 'dirty')
+  assert.equal((await adoptIngestedNoteBaselines(wiki)).adopted, 0, '已有 sync.json 的笔记不得被重新补基线')
+
+  const counter = { calls: 0 }
+  const results = await syncDirtyNotes(wiki, syncOptions(counter, { options: { cache: false } }))
+  assert.equal(results.length, 1)
+  assert.equal(results[0].status, 'ok')
+  assert.ok(counter.calls > 0, '真实内容变化仍需调用模型处理')
 })

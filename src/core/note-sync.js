@@ -19,6 +19,7 @@ import {
 } from './review-queue.js'
 import { recordChangeset } from './changesets.js'
 import { INGEST_PROMPT_VERSION } from './extraction-cache.js'
+import { ledgerSourceIndexSync } from './ingest-ledger.js'
 
 export const NOTE_SYNC_SCHEMA = 1
 export const NOTE_SYNC_CHUNK_TARGET = 6_000
@@ -499,6 +500,155 @@ function createClaimReader(wiki) {
       return undefined
     },
   }
+}
+
+/**
+ * 把「已经通过 source_ingested 摄入、但还没有笔记同步基线」的未修改笔记
+ * 用程序补上 sync.json 基线（0 模型调用）。只有内容哈希与台账一致才登记；
+ * 真实修改过、台账缺失或 source_stale 的笔记保持 dirty，继续交给增量同步/模型处理。
+ */
+export async function adoptIngestedNoteBaselines(wiki, options = {}) {
+  const vaultRoot = vaultRootOf(wiki)
+  const notes = listNotes(vaultRoot)
+  const candidates = []
+  for (const record of notes) {
+    if (record.status === 'detached' || record.status === 'conflict') continue
+    let hasState = false
+    try { hasState = fs.existsSync(syncStatePath(vaultRoot, record.noteId)) } catch { hasState = true }
+    if (!hasState) candidates.push(record)
+  }
+  if (!candidates.length) return { adopted: 0, checked: 0, skipped: 0 }
+
+  let ledger
+  try { ledger = options.ledgerIndex ?? ledgerSourceIndexSync(vaultRoot) } catch { return { adopted: 0, checked: candidates.length, skipped: candidates.length } }
+  const matched = []
+  for (const record of candidates) {
+    const status = ledger.get(record.path)
+    if (!status || status.lastStateOp !== 'source_ingested') continue
+    const bodyHash = String(record.bodyHash ?? '').replace(/^sha256:/, '')
+    const ledgerHash = String(status.lastHash ?? '').replace(/^sha256:/, '')
+    if (!bodyHash || !ledgerHash || bodyHash !== ledgerHash) continue
+    matched.push({ record, ledger: status })
+  }
+  if (!matched.length) return { adopted: 0, checked: candidates.length, skipped: candidates.length }
+
+  // 一次性把现有断言按证据路径分组，再为每篇笔记建立「claim → 段落」映射，
+  // 这样以后真的改动某个段落时仍能对相关断言提出 reverify/retract 提案。
+  const claims = Array.isArray(options.claims) ? options.claims : await wiki.allClaims()
+  const activePaths = new Set(matched.map(({ record }) => record.path))
+  const byPath = new Map()
+  for (const claim of claims) {
+    const evidence = Array.isArray(claim?.ev) ? claim.ev : []
+    if (!evidence.length) continue
+    const grouped = new Map()
+    for (const ev of evidence) {
+      const src = toPosix(ev?.src ?? ev?.path)
+      if (!activePaths.has(src)) continue
+      let list = grouped.get(src)
+      if (!list) { list = []; grouped.set(src, list) }
+      list.push(ev)
+    }
+    for (const [src, evs] of grouped) {
+      let list = byPath.get(src)
+      if (!list) { list = []; byPath.set(src, list) }
+      list.push({
+        claim,
+        ev: evs,
+        independent: evidence.every((ev) => toPosix(ev?.src ?? ev?.path) === src),
+      })
+    }
+  }
+
+  let adopted = 0
+  let skipped = 0
+  for (const { record, ledger: status } of matched) {
+    try {
+      const resolved = resolveNoteFile(vaultRoot, options.notesRoot, record)
+      if (!resolved.exists) { skipped++; continue }
+      const text = fs.readFileSync(resolved.absolutePath, 'utf8')
+      const tree = buildDocumentTree(text)
+      const bodyHash = String(record.bodyHash ?? '')
+      if (bodyHash && tree.sourceHash !== bodyHash) { skipped++; continue }
+      const sourceRef = sourceReference(vaultRoot, resolved)
+      const now = new Date().toISOString()
+      const segmentByKey = new Map((tree.segments ?? []).map((segment) => [segment.key, segment]))
+      const claimMap = {}
+      for (const entry of byPath.get(record.path) ?? []) {
+        const keys = new Set()
+        let partial = false
+        for (const ev of entry.ev) {
+          let located = false
+          const start = ev?.char_start
+          const end = ev?.char_end
+          if (Number.isInteger(start) && Number.isInteger(end) && end >= start) {
+            for (const segment of tree.segments ?? []) {
+              if (start < segment.end && Math.max(end, start + 1) > segment.start) { keys.add(segment.key); located = true }
+            }
+          } else if (typeof ev?.quote === 'string' && ev.quote.trim()) {
+            const at = text.indexOf(ev.quote)
+            if (at >= 0) {
+              const quoteEnd = at + ev.quote.length
+              for (const segment of tree.segments ?? []) {
+                if (at < segment.end && Math.max(quoteEnd, at + 1) > segment.start) { keys.add(segment.key); located = true }
+              }
+            }
+          }
+          if (!located) partial = true
+        }
+        const fallback = keys.size === 0
+        if (fallback) for (const segment of tree.segments ?? []) keys.add(segment.key)
+        const sectionKeys = unique([...keys])
+        const sectionHashes = sectionKeys.map((key) => segmentByKey.get(key)?.hash ?? null)
+        const claimId = entry.claim.id
+        if (!claimId) continue
+        claimMap[claimId] = {
+          claimId,
+          sectionKeys,
+          sectionHashes,
+          sectionMapping: fallback ? 'baseline-fallback' : 'baseline-evidence',
+          mappingFallback: fallback,
+          mappingPartial: partial || !entry.independent,
+          sourceHash: tree.sourceHash,
+          ev: entry.claim.ev,
+          status: entry.claim.status,
+          independentlySupported: entry.independent,
+          reused: false,
+          updatedAt: now,
+        }
+      }
+      if (options.dryRun) { adopted++; continue }
+      const state = {
+        schema: NOTE_SYNC_SCHEMA,
+        noteId: record.noteId,
+        path: record.path,
+        pathHistory: record.pathHistory ?? [record.path],
+        sourceRef,
+        sourceRefHistory: [sourceRef],
+        sourceHash: tree.sourceHash,
+        tree,
+        outline: null,
+        claims: claimMap,
+        reviewHistory: [],
+        model: 'programmatic-baseline',
+        provider: 'ingest-ledger',
+        promptVersion: INGEST_PROMPT_VERSION,
+        lastSeq: record.lastSeq ?? null,
+        createdAt: now,
+        updatedAt: now,
+        baseline: {
+          source: 'ingest-ledger',
+          ledgerTs: status.lastIngestTs ?? status.lastTs ?? null,
+          adoptedAt: now,
+        },
+      }
+      writeState(vaultRoot, state)
+      markNoteClean(vaultRoot, record.noteId, { currentText: text, lastSeq: record.lastSeq ?? undefined })
+      adopted++
+    } catch {
+      skipped++
+    }
+  }
+  return { adopted, checked: candidates.length, skipped }
 }
 
 function evidenceBelongsToNote(evidence, record, previous) {

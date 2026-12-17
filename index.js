@@ -83,7 +83,7 @@ import {
   appendResearchEvent,
 } from './src/core/research-task.js'
 import { NotesWatcher, reconcileNotes } from './src/core/notes-watcher.js'
-import { syncNoteIncremental, syncDirtyNotes, readNoteSyncState } from './src/core/note-sync.js'
+import { syncNoteIncremental, syncDirtyNotes, readNoteSyncState, adoptIngestedNoteBaselines } from './src/core/note-sync.js'
 import { listChangesets, readVersionState, revertChangeset, recordChangeset } from './src/core/changesets.js'
 import { claimsVersionHash, notesVersionHash } from './src/core/version-state.js'
 import { QueryCache, queryCacheKey } from './src/core/query-cache.js'
@@ -2061,7 +2061,8 @@ async function computeStudioSummary(ctx, { writeIndex = false, force = false } =
   const vault = requireVault(ctx)
   const lifecycle = globalThis.__dshLlmWikiPlusLifecycle ??= { disposers: [] }
   const cached = lifecycle.studioSummary
-  if (!writeIndex && !force && cached?.vault === vault) {
+  const SUMMARY_SCHEMA = 2
+  if (!writeIndex && !force && cached?.vault === vault && cached?.data?.summarySchema === SUMMARY_SCHEMA) {
     if (!cached.refreshing && Date.now() - cached.at > 15000) {
       cached.refreshing = true
       setTimeout(() => {
@@ -2075,7 +2076,7 @@ async function computeStudioSummary(ctx, { writeIndex = false, force = false } =
   if (!writeIndex && !force) {
     try {
       const disk = JSON.parse(fs.readFileSync(path.join(vault, '.wiki', 'studio-summary-cache.json'), 'utf8'))
-      if (disk?.vault === vault && disk?.notes && disk?.health) {
+      if (disk?.vault === vault && disk?.notes && disk?.health && disk?.summarySchema === SUMMARY_SCHEMA) {
         lifecycle.studioSummary = { vault, at: Date.parse(disk.generatedAt) || 0, data: disk, refreshing: true }
         setTimeout(() => {
           computeStudioSummary(ctx, { force: true }).catch(() => {}).finally(() => { lifecycle.studioSummary.refreshing = false })
@@ -2095,6 +2096,7 @@ async function computeStudioSummary(ctx, { writeIndex = false, force = false } =
   const present = fs.existsSync(wiki.P.notes)
   let classification = { entries: [], warnings: [], rootFiles: [], unmatched: [], counts: {} }
   let indexed = []
+  let adoption = null
   if (present || writeIndex) {
     const notesPolicy = await import('./src/core/notes-policy.js')
     const notesIndex = await import('./src/core/notes-index.js')
@@ -2102,6 +2104,9 @@ async function computeStudioSummary(ctx, { writeIndex = false, force = false } =
     const policy = loaded?.policy ?? loaded
     classification = await notesPolicy.classifyNotesTree(wiki.P.notes, policy)
     if (writeIndex) await notesIndex.reconcileNotesIndex(vault, classification)
+    // 程序化补基线：只认「台账 source_ingested 哈希与当前笔记哈希一致、且没有 sync.json」的笔记。
+    // 这一步不调用模型；真实修改或台账不匹配的笔记保持 dirty，继续进入增量同步。
+    try { adoption = await adoptIngestedNoteBaselines(wiki, { claims }) } catch { adoption = null }
     const listed = await notesIndex.listNotes(vault)
     indexed = Array.isArray(listed) ? listed : (listed?.notes ?? [])
   }
@@ -2136,10 +2141,15 @@ async function computeStudioSummary(ctx, { writeIndex = false, force = false } =
   }))
   const watcherStatus = lifecycle.notesWatcherVault === vault ? lifecycle.notesWatcher?.status ?? null : null
   const sources = listSourceFiles(vault)
+  const baselineAdopted = adoption?.adopted ?? 0
   const states = [
     {
       key: 'notes', tone: noteDirty ? 'warn' : 'good', label: noteDirty ? `${noteDirty} 篇笔记待同步` : '笔记索引已对齐',
-      detail: present ? 'watcher 只做结构索引；语义同步需手动发起' : '旧库兼容模式，尚未建立 notes/',
+      detail: present
+        ? (baselineAdopted
+            ? `已自动登记 ${baselineAdopted} 篇已摄入笔记的同步基线（0 次模型调用）；检测仅比对哈希/台账，真实变更才在手动同步时调用模型`
+            : '检测仅做本地哈希/台账比对（0 次模型调用）；真实变更在手动同步时才调用模型')
+        : '旧库兼容模式，尚未建立 notes/',
     },
     {
       key: 'claims', tone: claimStale ? 'warn' : 'good', label: claimStale ? `${claimStale} 条断言待复验` : '没有到期断言',
@@ -2178,6 +2188,7 @@ async function computeStudioSummary(ctx, { writeIndex = false, force = false } =
     },
   ]
   const data = {
+    summarySchema: SUMMARY_SCHEMA,
     vault,
     generatedAt: now,
     legacy: !present,
@@ -2191,7 +2202,7 @@ async function computeStudioSummary(ctx, { writeIndex = false, force = false } =
       unmatched,
       index: { total: indexed.filter((n) => n.status !== 'detached').length, dirty: noteDirty, conflicts, detached },
     },
-    sync: { noteDirty, claimStale, conflicts, renderStale, pendingCount: pendingSyncCount, syncableDetached, states },
+    sync: { noteDirty, claimStale, conflicts, renderStale, pendingCount: pendingSyncCount, syncableDetached, baselineAdopted, states },
     version: {
       seq: version.seq,
       claimsHash: version.claimsHash,
@@ -2841,6 +2852,7 @@ export async function handleApi(ctx, action, payload) {
         actor: 'human:studio-note-sync',
       }
       reconcileNotes(vault)
+      try { await adoptIngestedNoteBaselines(wiki) } catch { /* 基线补全失败时仍允许后续同步 */ }
       if (!payload.allDirty) {
         return ingestSlot(readSettings().maxIngestConcurrency, () => syncNoteIncremental(wiki, payload.note, options))
       }
