@@ -320,6 +320,24 @@ export function stewardOpeningText(vault) {
   return lines.join('\n')
 }
 
+/**
+ * 管家开场白决策（纯函数，便于测试）：
+ * 只有主会话首次选择 llm-wiki-steward、且当前工作区还没有有效 Profile（含旧版库合成的 Profile）
+ * 时才触发开场白。已有初始化好的 wiki 仓库时只标记已处理，不向 DSH 对话框插入任何消息。
+ */
+export function stewardBootDecision({ vault, preset, delegationDepth = 0, alreadyBooted = false, turnStarted = false } = {}) {
+  if ((Number(delegationDepth) || 0) > 0) return { trigger: false, markBooted: false, reason: 'subagent' }
+  if (alreadyBooted) return { trigger: false, markBooted: false, reason: 'already-booted' }
+  if (turnStarted) return { trigger: false, markBooted: false, reason: 'turn-started' }
+  if (preset !== 'llm-wiki-steward') return { trigger: false, markBooted: false, reason: 'not-steward' }
+  let initialized = false
+  if (vault) {
+    try { initialized = Boolean(profileBundle(vault)?.exists) } catch { initialized = false }
+  }
+  if (initialized) return { trigger: false, markBooted: true, reason: 'wiki-initialized' }
+  return { trigger: true, markBooted: true, reason: vault ? 'uninitialized-workspace' : 'workspace-unknown' }
+}
+
 /** 当前库只运行一个 notes watcher；切换库/重载时先停旧的，语义同步永不默认自动跑。 */
 export async function ensureNotesWatcher(ctx, lifecycle) {
   const settings = readSettings()
@@ -413,16 +431,23 @@ export function apply(ctx) {
     if (!agent) return false
     // 子代理会话（Mnemon、研究子代理等）继承预设，但不应各自来一段开场白。
     const header = agent.session?.header
-    if (!header || (Number(header.delegationDepth) || 0) > 0) return false
+    if (!header || (Number(header.delegationDepth) || 0) > 0) return true
     const sessionId = agent.session?.id ?? agent.id
-    if (!sessionId || lifecycle.bootedSessions.has(sessionId)) return false
-    // 已经在对话的会话不再自我介绍；预设切换只补库对齐，不插话。
-    if (lifecycle.turnStarted.has(sessionId)) return false
+    if (!sessionId) return false
     let preset = null
     try { preset = ctx.agentPresets?.presetForSession?.(agent.session) ?? null } catch { /* 旧 DSH */ }
     if (preset !== 'llm-wiki-steward') return false
-    lifecycle.bootedSessions.add(sessionId)
     const vault = alignVaultToWorkspace(agent)
+    const decision = stewardBootDecision({
+      vault,
+      preset,
+      delegationDepth: header.delegationDepth,
+      alreadyBooted: lifecycle.bootedSessions.has(sessionId),
+      // 已经在对话的会话不再自我介绍；预设切换只补库对齐，不插话。
+      turnStarted: lifecycle.turnStarted.has(sessionId),
+    })
+    if (decision.markBooted) lifecycle.bootedSessions.add(sessionId)
+    if (!decision.trigger) return true
     const text = stewardOpeningText(vault)
     setTimeout(() => {
       try {
