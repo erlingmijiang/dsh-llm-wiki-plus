@@ -498,7 +498,7 @@ DSH 工具必须声明 `parameters` 与 `output: { schema, render }`。
 <vault>/
 ├─ purpose.md                 目标、范围、关键问题
 ├─ schema.md                  由 ontology.yaml 生成，勿手改
-├─ notes/                     Obsidian 唯一挂载点；人类笔记 + Agent 受管块z`
+├─ notes/                     Obsidian 唯一挂载点；人类笔记 + Agent 受管块`
 ├─ sources/<内容哈希>/         新摄入副本，不覆盖旧版本
 ├─ raw/sources/               可选旧目录：仅兼容读取，不由新库创建
 ├─ wiki/
