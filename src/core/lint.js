@@ -6,6 +6,7 @@ import { vaultPaths } from './store.js'
 import { pagePathForEntity } from './page-path.js'
 import { findEvidenceSource } from './source-layout.js'
 import { deriveVisibility, normalizeClaimTime, parseTime } from './time.js'
+import { listNotes } from './notes-index.js'
 
 const LINK_RE = /\[\[([^\]|#]+)/g
 const INDEX_SECTION_RE = /^##\s+(\S+)\s+\((\d+)\)\s*$/gm
@@ -396,6 +397,19 @@ export async function lintVault(wiki, { limit = 200, now = new Date() } = {}) {
     slugSet.add(noExt)
     slugSet.add(noExt.split('/').pop())
   }
+  // 指向 notes/ 下真实笔记的 wikilink 在 Obsidian 里可解析，不算断链；
+  // 只放宽「是否断链」判定，入链统计仍只记 wiki 页面。
+  const notePathSet = new Set()
+  const noteBaseSet = new Set()
+  try {
+    for (const rec of listNotes(vaultRoot, { includeDetached: false })) {
+      if (!rec?.path || rec.status === 'detached') continue
+      if (!fs.existsSync(path.join(vaultRoot, rec.path))) continue
+      const noExt = rec.path.replace(/\.md$/i, '')
+      notePathSet.add(noExt)
+      noteBaseSet.add(noExt.split('/').pop())
+    }
+  } catch { /* 笔记索引不可用时不放宽解析 */ }
   const inbound = new Map(pages.map((p) => [p, 0]))
   for (const rel of pages) {
     const text = readText(path.join(P.wiki, rel))
@@ -407,6 +421,7 @@ export async function lintVault(wiki, { limit = 200, now = new Date() } = {}) {
       const cleaned = target.replace(/\.md$/i, '')
       const exists = pageSet.has(target) || pageSet.has(cleaned + '.md') || slugSet.has(cleaned)
       if (!exists) {
+        if (notePathSet.has(cleaned) || noteBaseSet.has(cleaned)) continue
         hit('broken_wikilink', 'medium', `断链：${rel} → [[${target}]]`, { page: rel, target })
         continue
       }

@@ -15,6 +15,7 @@ import { isNoiseEntityName } from './entity-noise.js'
 import { pickEntityType } from './entity-typing.js'
 import { buildDocumentTree, sectionMapFromTree } from './document-tree.js'
 import { alignClaimEvidence } from './evidence-alignment.js'
+import { normalizeDigestLinks } from './digest-links.js'
 
 // ── 默认预算（每源）───────────────────────────────────────────
 export const DEFAULT_BUDGET = Object.freeze({
@@ -414,7 +415,17 @@ export async function ingestSource(wiki, sourceRel, opts) {
     consolidated = [...consolidated].sort((a, b) => (b.conf ?? 0) - (a.conf ?? 0)).slice(0, budget.maxClaimsPerSource)
   }
   if (!digest.trim()) digest = defaultDigest(sourceRel, identity, consolidated, outline)
-  const digestPath = writeDigest(vaultRoot, identity.hash, digest, consolidated.length, sourceRel)
+  // 摘要里的 [[...]] 是模型按笔记/实体名写的，在 wiki 页面语境下经常解析不到；
+  // 写盘前做确定性规范化，避免每次摄入都产生一批 broken_wikilink。
+  let digestBody = digest
+  if (digest.includes('[[')) {
+    try {
+      digestBody = normalizeDigestLinks(digest, { vaultRoot, entities: wiki.entities() }).text
+    } catch {
+      // 链接规范化失败不阻断摄入，保留原文
+    }
+  }
+  const digestPath = writeDigest(vaultRoot, identity.hash, digestBody, consolidated.length, sourceRel)
 
   // 6. 落库：每条断言走 wiki.assert（过闸门）
   report(90, '写入断言')
