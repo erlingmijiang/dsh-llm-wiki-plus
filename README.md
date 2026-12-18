@@ -36,17 +36,17 @@ npm 页面：<https://www.npmjs.com/package/dsh-llm-wiki-plus>
 
 ### 对卡帕西 LLM Wiki 理念与 nashsu 版实现的肯定
 
-Andrej「卡帕西」Karpathy 提出的 LLM Wiki 理念，最珍贵的地方在于换了一个看待知识管理的视角：知识不该在每次提问时重新检索、临时拼出一个答案，而应该像软件编译一样，持续从原始材料中构建出一份可读、可改、可积累的本地 Wiki。它把「每次重新推导」变成「一次编译、反复复用」，也把人类从重复整理中解放出来，把精力留给选材、判断与方向决策。这种「让知识产生复利」的思路，既朴素又非常有远见。
+Andrej Karpathy 提出的 LLM Wiki 理念，最珍贵的地方在于换了一个看待知识管理的视角：知识不该在每次提问时重新检索、临时拼出一个答案，而应该像软件编译一样，持续从原始材料中构建出一份可读、可改、可积累的本地 Wiki。它把「每次重新推导」变成「一次编译、反复复用」，也把人类从重复整理中解放出来，把精力留给选材、判断与方向决策。这种「让知识产生复利」的思路，既朴素又非常有远见。
 
-nashsu 的 `llm_wiki` 则把这套方法论认真落成了一个完整的跨平台桌面应用：从多格式文档摄入、增量构建与缓存、持久化 Wiki 页面，到知识图谱、混合检索、审阅队列、深度研究、MCP 接口与浏览器剪藏，做了大量工程化探索。它让 LLM Wiki 从一篇理念文档变成普通人可以安装、导入资料并持续使用的工具，也让更多人第一次直观感受到「会自己生长的知识库」是什么样子。本项目同样从这些实践与讨论中获得了很多启发，并心怀敬意。
+nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论认真落成了一个完整的跨平台桌面应用：从多格式文档摄入、增量构建与缓存、持久化 Wiki 页面，到知识图谱、混合检索、审阅队列、深度研究、MCP 接口与浏览器剪藏，做了大量工程化探索。它让 LLM Wiki 从一篇理念文档变成普通人可以安装、导入资料并持续使用的工具，也让更多人第一次直观感受到「会自己生长的知识库」是什么样子。本项目同样从这些实践与讨论中获得了很多启发，并心怀敬意。
 
 ### 这一类系统共同面对的挑战
 
 把「页面」作为知识的主要载体，是 LLM Wiki 最初之所以好理解、好上手的原因；但当知识库从几十篇长到成百上千篇，一些挑战会逐渐显现。它们更像是这套方法论在工程化落地时普遍要回答的问题，而不是某一版实现的失误：
 
 - **知识编码的稳定性有限**：以页面而非本体为中心建模时，同一份材料在不同时间、不同模型或不同上下文中摄入，可能得到不同的段落标题、实体命名与页面拆分，摄入结果很难完全重现；命名与归档边界不统一时，还可能生成内容相近的重复页面。
-- **维护不及时容易产生版本漂移**：笔记、原始材料和模型都在变化，旧结论、旧链接与旧摘要会慢慢跟不上现实。若缺乏持续的体检、对账与增量更新机制，维护工作会越积越多，仓库最终可能「长草」甚至被迫推倒重来。
-- **时效性与并存型矛盾的处理空间有限**：知识本身有时间维度，有的结论会被新证据取代，有的观点则是长期并存的不同立场。仅靠页面文字不容易稳定地区分「该被取代」与「应当并存」，也不容易同时做到保留历史版本与突出当前结论。
+- **维护不及时容易产生版本漂移**：笔记、原始材料和模型都在变化，旧结论、旧链接与旧摘要会慢慢跟不上现实。若缺乏持续的体检、对账与增量更新机制，维护工作会越积越多，仓库最终出现大量人工审核项或维护不及时而「长草」被迫推倒重来。
+- **时效性与并存型矛盾的处理空间有限**：知识本身有时间维度，而 Wiki 中的内容也难免会有冲突——冲突分两类，有时是旧内容被新内容取代，有时则是长期并存的不同立场。仅靠页面文字不容易稳定地区分「该被取代」与「应当并存」，也不容易同时做到保留历史版本与突出当前结论。
 - **知识膨胀后人工维护量上升**：页面、链接与索引导航随规模增长而变得稠密，检索时的噪音与上下文占用都会增加，人工整理、合并、裁决和清理的工作量也会随之上涨。
 - **同步与重复摄入的摩擦**：多设备同步、目录改名、同内容不同路径或不同哈希，都容易触发重复摄入或全量重算；在模型调用有成本的前提下，这类「看起来变了、其实没变」的重复消耗尤其令人头疼。
 
@@ -81,32 +81,6 @@ nashsu 的 `llm_wiki` 则把这套方法论认真落成了一个完整的跨平�
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
 - 私用版另见 `dsh-llm-wiki-plus-personal`；本版本不包含冻结分享/导出能力。
-
-## 知识库 Profile（v0.1.1）
-
-每个库可在 `.wiki/profile.json` 定义自己的领域，不再依赖“AI 开发笔记”的分类和本体：
-
-- 领域、库目的、语言
-- 知识对象类型（类）
-- 关系类型、适用范围与冲突策略
-- 目录/文件分类规则
-- 领域抽取指令与实体提示
-
-新库首次打开 Studio 会自动进入「知识库设定」向导；保存后它不再占用主导航。之后要修改，从「设置 → 高级 → 知识库设定」进入，必须经过：
-
-1. 红字警告；
-2. 新增/删除的类、关系、分类规则差异；
-3. 手敲固定确认句 `我已知且确认修改本体规则所可能导致的潜在影响和风险`；输入完全一致前确认按钮保持灰色不可用。
-
-向导本身支持：
-
-1. 选择“通用知识库”或“咖啡冲煮”预设；
-2. 用自然语言描述领域，让 Agent 生成 Profile/本体草案；
-3. 检查差异后试抽取；
-4. 保存并完成初始化；
-5. 导入/导出 Profile 复用设定。
-
-「笔记与分类」另有目录规则编辑器：只匹配 `notes/` 第一层目录，支持 `*` 与 `?`，每条规则可覆盖 `class / authority / freshnessDays`，并可由 Agent 读取目录结构生成草案；草案不写盘，人工保存后才重扫索引。权威度/新鲜度当前作为来源先验元数据写入分类与笔记索引，不改变断言冲突裁决。通用分类的 `default=note` 不再把未命中前缀的目录误排除；任务 2 的导出/冻结分享、加密、时效能力不在本版本内。
 
 ---
 
@@ -456,21 +430,21 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 
 工具是按域拆的，Agent 可以组合使用：
 
-| 工具 | 用途 |
-|---|---|
-| `wiki_search` / `wiki_ask` | 快查（scope=claims/raw/auto，raw 为只读原文旁路）/ 深查（impact、history、dispute、gap；gap 登记研究问题进缺口台账） |
-| `wiki_page` / `wiki_ontology` | 读页面 / 读本体；本体可 propose、列 proposals、validate |
-| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force）或笔记增量同步（`note=<id/path>` / `allDirty:true`）/ 批量纳管摄入 |
-| `wiki_jobs` | 队列 list/get/cancel/retry/resume |
-| `wiki_lint` | scan 结构体检（零 LLM，含 conflicts/polysemy/gaps 知识健康清单）/ gaps 语义缺口（显式开启，可传 question 登记缺口台账）/ entities 无效实体诊断 / cleanup 生成清理提案（人工批） |
-| `wiki_index` | stats/rebuild/verify/repair |
-| `wiki_config` | get/set/repair（白名单字段与库列表） |
-| `wiki_assert` | apply 直接写；propose 提交 supersede/retract 待审 |
-| `wiki_review` | 审阅队列 list/accept/reject/defer/stats |
-| `wiki_health` | 健康指标汇总 |
-| `wiki_verify` | 新鲜度与复验：stale 到期待复验清单 / verify 复验（更新元数据+追加证据，内容字段不动）/ policy 策略查询 |
-| `wiki_diff` | 时间旅行（只读）：at as-of 快照 / from/to 两时点 diff（belief/valid），附区间 changeset 事件摘要 |
-| `wiki_compact` | 压缩归档（熵控制）：scan 候选 / propose 入队 / list 待审；执行须人工在「管理」页接受，不物理删除 |
+| 工具                                  | 用途                                                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `wiki_search` / `wiki_ask`          | 快查（scope=claims/raw/auto，raw 为只读原文旁路）/ 深查（impact、history、dispute、gap；gap 登记研究问题进缺口台账）                                        |
+| `wiki_page` / `wiki_ontology`       | 读页面 / 读本体；本体可 propose、列 proposals、validate                                                                                   |
+| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force）或笔记增量同步（`note=<id/path>` / `allDirty:true`）/ 批量纳管摄入                                                         |
+| `wiki_jobs`                         | 队列 list/get/cancel/retry/resume                                                                                              |
+| `wiki_lint`                         | scan 结构体检（零 LLM，含 conflicts/polysemy/gaps 知识健康清单）/ gaps 语义缺口（显式开启，可传 question 登记缺口台账）/ entities 无效实体诊断 / cleanup 生成清理提案（人工批） |
+| `wiki_index`                        | stats/rebuild/verify/repair                                                                                                  |
+| `wiki_config`                       | get/set/repair（白名单字段与库列表）                                                                                                    |
+| `wiki_assert`                       | apply 直接写；propose 提交 supersede/retract 待审                                                                                    |
+| `wiki_review`                       | 审阅队列 list/accept/reject/defer/stats                                                                                          |
+| `wiki_health`                       | 健康指标汇总                                                                                                                       |
+| `wiki_verify`                       | 新鲜度与复验：stale 到期待复验清单 / verify 复验（更新元数据+追加证据，内容字段不动）/ policy 策略查询                                                             |
+| `wiki_diff`                         | 时间旅行（只读）：at as-of 快照 / from/to 两时点 diff（belief/valid），附区间 changeset 事件摘要                                                     |
+| `wiki_compact`                      | 压缩归档（熵控制）：scan 候选 / propose 入队 / list 待审；执行须人工在「管理」页接受，不物理删除                                                                 |
 
 ## 开发指引
 
@@ -524,11 +498,7 @@ DSH 工具必须声明 `parameters` 与 `output: { schema, render }`。
 <vault>/
 ├─ purpose.md                 目标、范围、关键问题
 ├─ schema.md                  由 ontology.yaml 生成，勿手改
-├─ notes/                     Obsidian 唯一挂载点；人类笔记 + Agent 受管块
-│  ├─ 【主题】/ = 专题/         主笔记
-│  ├─ 。文献/                  第三方文献
-│  ├─ (感悟)/                 低权重个人内容
-│  └─ inbox/ attachments/      待归档与附件（显式例外）
+├─ notes/                     Obsidian 唯一挂载点；人类笔记 + Agent 受管块z`
 ├─ sources/<内容哈希>/         新摄入副本，不覆盖旧版本
 ├─ raw/sources/               可选旧目录：仅兼容读取，不由新库创建
 ├─ wiki/
