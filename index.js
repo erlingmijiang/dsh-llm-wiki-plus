@@ -1171,13 +1171,47 @@ export function apply(ctx) {
     async execute(input, exec) {
       try {
         const vault = requireVault(ctx)
-        const plan = planIntake(vault, input.paths ?? [], {
+        const rawPaths = Array.isArray(input.paths) ? input.paths : []
+        const notesRoot = path.join(vault, 'notes')
+        const resolveAbs = (raw) => {
+          if (path.isAbsolute(raw)) return raw
+          const inVault = path.join(vault, raw)
+          return fs.existsSync(inVault) ? inVault : path.resolve(raw)
+        }
+        const noteTargets = []
+        const otherPaths = []
+        for (const raw of rawPaths) {
+          if (typeof raw !== 'string' || !raw.trim()) continue
+          const abs = resolveAbs(raw)
+          if (abs === notesRoot || abs.startsWith(notesRoot + path.sep)) noteTargets.push(abs)
+          else otherPaths.push(raw)
+        }
+        // notes/ 下的文件走笔记白名单（不复制进 sources）：只选未处理且不在忽略清单的候选。
+        const noteSources = []
+        if (noteTargets.length) {
+          const ignored = new Set(readIngestIgnores(vault).map((item) => item.path))
+          for (const candidate of listIntakeCandidates(vault).candidates) {
+            if (candidate.origin !== 'notes' || candidate.processed || ignored.has(candidate.path)) continue
+            const abs = path.join(vault, ...candidate.path.split('/'))
+            if (noteTargets.some((target) => abs === target || abs.startsWith(target + path.sep))) noteSources.push(candidate.path)
+          }
+        }
+        const plan = planIntake(vault, otherPaths, {
           recursive: input.recursive,
           maxFiles: input.maxFiles ?? DEFAULT_MAX_FILES,
           all: input.all,
         })
         const copied = applyIntake(plan)
-        if (!plan.sources.length) {
+        const sources = [...noteSources, ...plan.sources]
+        const limit = input.maxFiles ?? DEFAULT_MAX_FILES
+        if (sources.length > limit && input.all !== true) {
+          const err = new Error(`本次将摄入 ${sources.length} 个文件，超过单次上限 ${limit}；确认全部摄入请显式带 all=true`)
+          err.code = 'INTAKE_TOO_MANY'
+          err.count = sources.length
+          err.maxFiles = limit
+          throw err
+        }
+        if (!sources.length) {
           return {
             content: [{
               type: 'text',
@@ -1196,7 +1230,7 @@ export function apply(ctx) {
           }
         }
         const model = pickModel(input)
-        const job = jobQueueFor(ctx, vault).start(plan.sources, {
+        const job = jobQueueFor(ctx, vault).start(sources, {
           provider: model?.provider,
           model: model?.model,
           sessionId: exec?.agent?.id ?? null,

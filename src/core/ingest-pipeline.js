@@ -247,7 +247,9 @@ export async function ingestSource(wiki, sourceRel, opts) {
   // 4. 第二遍：逐块抽取
   const completedThrough = progress?.completedThrough ?? -1
   const analyses = progress?.analyses ?? []
-  const newClaims = []
+  // 续跑：已落断点的块不会再进循环，必须从 analyses 恢复已抽断言，否则
+  // 最终 consolidate 会只剩续跑后的新块（全部已完成时甚至变成 0 条断言）。
+  const newClaims = analyses.flatMap((a) => (a?.claims ?? []).map((c) => ({ ...c, _chunk: a.index })))
   let failed = null
   let lastExtractRaw = ''
   let lastSeenTypes = null

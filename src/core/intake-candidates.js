@@ -9,6 +9,7 @@ import { vaultPaths } from './store.js'
 import { ledgerSourceIndexSync, LEDGER_OPS, isSourceSettled } from './ingest-ledger.js'
 import { sourceIdentity } from './content-hash.js'
 import { extractImageRefs, resolveNoteImage } from './note-media.js'
+import { isCacheableMaterial, findMaterialCache } from './material-cache.js'
 
 const TEXT_SET = new Set(TEXT_EXTS)
 
@@ -25,6 +26,7 @@ function sizeOf(vaultRoot, relative) {
 export function listIntakeCandidates(vaultRoot) {
   const candidates = []
   const needsProcessing = []
+  const cachedMaterials = []
   for (const item of listSourceFiles(vaultRoot)) {
     if (!visible(item.path)) continue
     const extension = path.posix.extname(item.path).toLowerCase()
@@ -73,6 +75,11 @@ export function listIntakeCandidates(vaultRoot) {
     if (file.note === true) candidates.push({ ...base, eligible: true })
     // 笔记引用的本地图片会随笔记一起发送（多模态模型），不再单独列为「需要先转换」。
     else if (file.class !== 'technical' && !referencedNoteImages.has(relative)) {
+      // 已有 temp/<原文件名>/ 转换缓存 → 缓存 markdown 会作为笔记候选出现，原文件不再要求重复转换。
+      if (isCacheableMaterial(relative) && findMaterialCache(vaultRoot, relative)) {
+        cachedMaterials.push(relative)
+        continue
+      }
       needsProcessing.push({ ...base, kind: classifyFile(relative) })
     }
   }
@@ -120,6 +127,7 @@ export function listIntakeCandidates(vaultRoot) {
   return {
     candidates,
     needsProcessing,
+    cachedMaterials,
     rootFiles: classification.rootFiles ?? [],
     unmatched: classification.unmatched ?? [],
     warnings: classification.warnings ?? [],
@@ -128,6 +136,7 @@ export function listIntakeCandidates(vaultRoot) {
       notes: candidates.filter((item) => item.origin === 'notes').length,
       sources: candidates.filter((item) => item.origin === 'source').length,
       needsProcessing: needsProcessing.length,
+      materialCached: cachedMaterials.length,
       processed: candidates.filter((item) => item.processed).length,
       zeroClaim: candidates.filter((item) => item.zeroClaimRetry).length,
       changed: candidates.filter((item) => item.contentChanged).length,
