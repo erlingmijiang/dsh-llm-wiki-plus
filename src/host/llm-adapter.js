@@ -285,7 +285,7 @@ function profilePrompt(profile) {
   }
 }
 
-function buildMessages({ phase, source, chunk, outline, priorClaims, classes, images, profile }) {
+export function buildMessages({ phase, source, chunk, outline, priorClaims, classes, images, profile }) {
   const context = profilePrompt(profile)
   const domainBlock = context.domain
     ? `【领域】${context.domain}${context.purpose ? `\n【库目的】${context.purpose}` : ''}`
@@ -388,7 +388,7 @@ ${hintBlock}
 }
 
 /** 修复重试：把「原文 + 上一次不合格输出」一起给模型，要求只回 JSONL。 */
-function buildRepairMessages({ source, chunk, previous, images, profile }) {
+export function buildRepairMessages({ source, chunk, previous, images, profile }) {
   const context = profilePrompt(profile)
   return [
     {

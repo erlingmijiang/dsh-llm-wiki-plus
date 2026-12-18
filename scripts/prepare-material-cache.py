@@ -85,6 +85,25 @@ def run_markitdown(mat, md_path, timeout=1200):
     os.replace(tmp, md_path)
 
 
+def write_pdf_fitz(pdf, md_path):
+    import fitz
+    doc = fitz.open(pdf)
+    parts = []
+    for pno in range(len(doc)):
+        try:
+            text = doc[pno].get_text('text') or ''
+        except Exception:
+            text = ''
+        if text.strip():
+            parts.append(text.strip())
+    doc.close()
+    if not parts:
+        raise RuntimeError('fitz 也未能抽取到文本（可能是纯扫描件）')
+    os.makedirs(os.path.dirname(md_path), exist_ok=True)
+    with open(md_path, 'w', encoding='utf-8') as f:
+        f.write('\n\n'.join(parts) + '\n')
+
+
 def extract_pdf_images(pdf, images_dir, max_images=200, min_px=64, min_bytes=4096):
     try:
         import fitz
@@ -133,7 +152,15 @@ def convert_one(mat, vault, force=False):
             res = convert_scroll(mat, md_path, images_dir)
         else:
             os.makedirs(cdir, exist_ok=True)
-            run_markitdown(mat, md_path)
+            try:
+                run_markitdown(mat, md_path)
+                if os.path.getsize(md_path) < 50 and mat.lower().endswith('.pdf'):
+                    raise RuntimeError('markitdown 输出过短')
+            except Exception as primary_err:
+                if mat.lower().endswith('.pdf'):
+                    write_pdf_fitz(mat, md_path)
+                else:
+                    raise primary_err
             res = {'images': 0, 'chars': os.path.getsize(md_path)}
             if mat.lower().endswith('.pdf'):
                 res['images'] = extract_pdf_images(mat, images_dir)
@@ -144,6 +171,11 @@ def convert_one(mat, vault, force=False):
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument('--vault', required=True)
     ap.add_argument('--scope', default='')
