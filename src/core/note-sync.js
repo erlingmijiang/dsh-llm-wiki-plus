@@ -1003,6 +1003,7 @@ export async function syncNoteIncremental(wiki, reference, options = {}) {
         syncMode: true,
         llm: options.llm,
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(typeof options.ingestProgress === 'function' ? { onProgress: options.ingestProgress } : {}),
         model: options.model,
         provider: options.provider,
         promptVersion,

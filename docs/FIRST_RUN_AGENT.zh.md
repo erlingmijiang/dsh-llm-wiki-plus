@@ -29,6 +29,13 @@
 4. 给出三个下一步按钮式选项：`先摄入一篇材料`、`检查目录规则`、`打开使用百科`。
 5. 任何本体/既有断言变更仍走「警告 → 差异 → 手敲确认句」；首次引导不能绕过人工闸门。
 
+## Agent 直接接管摄入与子代理分派（v0.1.19）
+
+- 摄入、材料转换与队列操作只走 `wiki_*` 工具：不要在 terminal 里查 Studio token / curl 网页接口，也不要另写独立后台 runner。
+- 批量摄入用 `wiki_ingest_batch`：先 `dryRun:true` 看清单；它会收 `notes/` 文本笔记、目录与 PDF/EPUB/.scroll.html 材料，自动转换成 `temp/<原始材料名>/` 缓存并入持久队列，立即返回 `jobId`。
+- 用 `wiki_jobs action=wait` / `get` 跟进进度；`summary.groups` 每 10 个一组汇总，适合逐组汇报。
+- 文件很多时用预设内置的 `subagent` / `subagent_fork` 与 Agent Teams：每个子代理负责约 10 个文件或一个子目录，调用 `wiki_ingest_batch` 后用 `wiki_jobs wait` 跟到结束；共享任务写 `team_task_*`，最后由管家汇总各组结果与失败项。
+
 ## 预设骨架（已注册）
 
 ```yaml

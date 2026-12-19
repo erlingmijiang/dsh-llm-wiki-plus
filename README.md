@@ -75,9 +75,9 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 
 ## Agent 预设
 
-安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；不会自动创建会话，也不会启动 dsh-master 的总管预设。
+安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；预设内置 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等 DSH 委托工具，可直接把批量摄入与材料处理分派给子代理/Agent Teams；不会自动创建会话，也不会启动 dsh-master 的总管预设。
 
-- 版本：`0.1.15`（**文档与定位**：补充 LLM Wiki 理念、常见挑战、本项目的改良思路与 DSH 技术基底说明；Agent 预设、工作区对齐、旧版库兼容、同步停止与台账程序化基线等能力沿用 0.1.14）
+- 版本：`0.1.19`（**Agent 直接接管摄入**：管家预设补齐 DSH 子代理/Agent Teams 委托工具；`wiki_ingest_batch` 直接接收 `notes/`、目录与 PDF/EPUB/.scroll.html 材料，自动生成并复用 `temp` 缓存后进入持久后台队列；`wiki_jobs` 新增 `wait` 与每 10 个一组的进度摘要；移除绕过插件的独立后台 runner；系统提示词明确禁止用 terminal/curl 操作 Studio 接口或自写摄入脚本）
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
 - 私用版另见 `dsh-llm-wiki-plus-personal`；本版本不包含冻结分享/导出能力。
@@ -139,7 +139,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **笔记分类与块所有权**：按第一层文件夹前缀识别主笔记/文献/感悟/排除项；Agent 只改自己的受管块，人类编辑后仅该块转交人类。
 - **时间与生命周期**：断言支持有效时间、记录时间、复验时间；陈旧只标记待复验，历史断言折叠展示，不自动删除。
 - **Wiki Studio（P1）**：浏览器里的工作台，提供首页、**开始摄入**、笔记分类、同步健康、新手引导和设置；摄入页可勾选笔记/材料、选模型、启动队列并跟踪进度，设置页可更换默认摄入模型与并发等配置，写入需 token + 同源校验。DSH 面板保留快速检索、轻概览、**「＋ 开始摄入」**、设置入口与摄入 dock。
-- **批量摄入**：多选源文件、后台队列、逐文件百分比、中断续跑、内容哈希去重；库外文件复制进 `sources/<内容哈希>/`，旧 `raw/sources/` 原地兼容；`notes/` 有效笔记**直接读取、不复制成第二份**。
+- **批量摄入**：多选源文件、后台队列、逐文件百分比、中断续跑、内容哈希去重；库外文件复制进 `sources/<内容哈希>/`，旧 `raw/sources/` 原地兼容；`notes/` 有效笔记**直接读取、不复制成第二份**。Agent 侧 `wiki_ingest_batch` 支持 `dryRun` 预检与 `notes/` 目录批量处理：PDF/EPUB/.scroll.html/Office 材料自动转换成 `temp/<原始材料名>/` 缓存（优先复用缓存，PDF 含文本抽取与 OCR 兜底），转换后按笔记同步入队；子代理可用 `wiki_jobs wait` 和按 10 个分组的 `summary.groups` 汇报进度。
 - **两档笔记同步（P2）**：启动/打开 Studio 与 `fs.watch` 只做标题、hash、note_id、改名/detached 和 dirty 结构对账，零 LLM；语义同步由 Studio「同步健康」按钮或 `wiki_ingest note=<id/path>` 显式发起。首次全量，后续只抽 added/changed 段；同 `(s,p,o,q)` 复用 active 断言，支撑变化/消失只产生 reverify/retract 提案。保存即摄入可配置但默认关闭。
 - **changeset 与版本时钟（P2）**：断言写入、watcher、笔记同步、渲染和受管块写入记录 actor/intent/noteOps/claimOps/结果；`.wiki/changesets/` + `events.jsonl` + `state.json` 提供连续 seq 与 notes/claims/render 哈希。Studio 展示 dirty、claim-stale、render-stale、watcher 和最近变更。
 - **安全文本撤销（P2）**：仅有完整 before/after、当前哈希未漂移、且不含 claimOps/ontologyOps 的文本 changeset 可撤销；先预检再确认，成功后追加 reversal 而不抹除历史。create/delete/move、既有断言与本体历史不自动回滚。
@@ -155,7 +155,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **0 条断言的诊断**：抽取阶段自动选最低推理档、给足预算（默认 8192 tokens）；推理模型把预算烧光没给答案时自动加预算重试一次，仍失败就抛「只输出推理、没有答案」的可操作错误而不是记成 0 条成功。输出不是可解析 JSONL（散文/表格/坏 JSON）时，带「原文 + 上一次输出」修复重试一次；模型可用 `{"claims":[]}` 显式声明本块无断言。队列条目的告警会标出尝试次数、输出类型、推理字数与 finish 原因。
 - **摄入锁定浮层**：发起摄入的会话出现红色进度卡并锁定输入（队列滚动可见），其他会话只收到同模型占用提醒；完成后 3 秒自动消失。
 - **并发与断点**：全局摄入并发默认 1（可调到 2–3），排队不叠加；队列持久化，DSH 重启后标「已中断」，点「继续」才续跑。
-- **仓库管理工具**：`wiki_ingest_batch` / `wiki_jobs` / `wiki_lint`（结构体检 + 可选语义缺口）/ `wiki_index`（重建/校验/修复）/ `wiki_config`（白名单配置与修复）。
+- **仓库管理工具**：`wiki_ingest_batch`（一键后台摄入、材料自动转换缓存、`dryRun` 预检）/ `wiki_jobs`（list/get/wait/cancel/retry/resume，含分组进度）/ `wiki_lint`（结构体检 + 可选语义缺口）/ `wiki_index`（重建/校验/修复）/ `wiki_config`（白名单配置与修复）。
 - **模型可选**：设置里指定默认摄入模型，摄入页预选，工具调用可临时覆盖。
 - **快查**：本地倒排 + 中文二元组，零 LLM 成本；打分含协同因子（覆盖查询词越多分越高）与标题加权（实体名/页名命中更强），导航文件与实体页（断言的渲染视图）不进检索；命中高亮、类型筛选、点击打开。索引 v4 只持久化页面派生物，断言/实体文档加载时从真相现算（基线库索引 439KB→72.5KB，存储比 2.57×）。质量基线见 P0 报告（Hit@5 1.00 / MRR@5 0.913）。
 - **未摄入原文旁路（P1）**：`wiki_search scope=raw/auto` 只读检索 notes/sources 原文，结果带 `ingested`/`not_claim_truth` 标记与硬预算（条数/字符/文件数/时间），绝不写库、绝不自动升格为断言。
@@ -434,8 +434,8 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `wiki_search` / `wiki_ask`          | 快查（scope=claims/raw/auto，raw 为只读原文旁路）/ 深查（impact、history、dispute、gap；gap 登记研究问题进缺口台账）                                        |
 | `wiki_page` / `wiki_ontology`       | 读页面 / 读本体；本体可 propose、列 proposals、validate                                                                                   |
-| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force）或笔记增量同步（`note=<id/path>` / `allDirty:true`）/ 批量纳管摄入                                                         |
-| `wiki_jobs`                         | 队列 list/get/cancel/retry/resume                                                                                              |
+| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force）或笔记增量同步（`note=<id/path>` / `allDirty:true`，默认后台队列）；`wiki_ingest_batch` 支持 notes 目录、材料自动转换、`dryRun` 与 `all` |
+| `wiki_jobs`                         | 队列 list/get/wait/cancel/retry/resume，返回每 10 个一组的进度摘要                                                                    |
 | `wiki_lint`                         | scan 结构体检（零 LLM，含 conflicts/polysemy/gaps 知识健康清单）/ gaps 语义缺口（显式开启，可传 question 登记缺口台账）/ entities 无效实体诊断 / cleanup 生成清理提案（人工批） |
 | `wiki_index`                        | stats/rebuild/verify/repair                                                                                                  |
 | `wiki_config`                       | get/set/repair（白名单字段与库列表）                                                                                                    |
@@ -555,7 +555,7 @@ node scripts/m3-seed.js
 node scripts/m4-seed.js
 ```
 
-当前基线：402/402 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线与管家开场白测试。
+当前基线：417/417 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、材料转换缓存与 Agent 批量/子代理流程测试。
 
 轻量 Obsidian 副本演练（源库只读，目标库必须不存在）：
 
@@ -673,6 +673,10 @@ npm run graph:harness
 | **v0.1.13** | **同步健康避免全库重算**：对「已通过 source_ingested 摄入、内容哈希与台账一致、但尚无 sync.json」的旧笔记，程序化补建同步基线（0 次模型调用）；真实修改 / `source_stale` / 无台账笔记保持 dirty 进入增量同步；new-wiki 实测 576 篇待同步降为 3 篇。397 测试 |
 | **v0.1.14** | **管家开场白条件**：选择「LLM Wiki 管家」预设时先检查工作区是否有有效 Profile（含旧版库合成的 Profile）；已有初始化 wiki 仓库则不发开场白，保持 DSH 原始对话框；未初始化工作区仍触发，重复选择不再重复开场白。402 测试 |
 | **v0.1.15** | **README 定位与理念**：补充对卡帕西 LLM Wiki 理念与 nashsu 版实现的肯定、同类系统常见挑战的委婉说明、LLM Wiki Plus 的改良做法与 DSH 技术基底介绍；不改变运行时代码。402 测试 |
+| **v0.1.16** | **摘要链接与 lint 修复**：规范化 digest 中的 wikilink；`wiki_lint` 接受指向笔记的合法链接，减少误报断链。405 测试 |
+| **v0.1.17** | **续跑与材料缓存**：修复摄入续跑从断点恢复已抽取 claims；新增 `temp/<原始材料名>/` 转换缓存约定并让摄入候选优先复用；`wiki_ingest_batch` 开始支持 `notes/` 路径。 |
+| **v0.1.18** | **后台 runner 与 OCR 脚本**：加入脱离插件的后台 runner 与扫描 PDF OCR 兜底脚本（v0.1.19 已移除独立 runner，改由插件持久队列承接）。 |
+| **v0.1.19** | **Agent 直接接管摄入 + 子代理分派**：①管家预设补齐 `subagent`、`subagent_fork`、`send_message`、`team_task_*` 等 DSH 委托工具，Agent 可调度子代理/Agent Teams 分批处理；②`wiki_ingest_batch` 直接接收 `notes/`、目录与 PDF/EPUB/.scroll.html 材料，自动转换并复用 `temp` 缓存、随后进入持久队列；③`wiki_jobs` 新增 `wait` 与每 10 个一组的进度摘要；④系统提示词明确禁止用 terminal/curl 操作 Studio 接口或另写后台摄入脚本。417 测试 |
 | **v0.1.7** | **修复预设加载**：`tool-fs-search` 补上必填 `sampleOverCapGlobResults: false`，解决「LLM Wiki 管家」选择时报 `invalid config`。381 测试 |
 | **v0.1.6** | **LLM Wiki 管家预设**：`cordis.patch.yml` 注册可选 Agent 预设 `llm-wiki-steward`（order 94），包含人格、指令、时间、文件、搜索、待办、Web 与压缩；只在新会话中手动选择，不自动创建会话，不触碰 dsh-master 总管。381 测试 |
 | **v0.1.5** | **使用反馈修复**：首页摘要改内存+磁盘缓存并后台刷新；默认模型选择跳过无模型 provider（修复 Agent 摄入/同步全批失败）；摄入锁定只盖输入框；新增临时忽略列表；图谱支持全部节点、布局缓存、四参数调节与节点拖动；审阅新增「生成 AI 解读」按钮。381 测试、16 基准门槛全绿 |

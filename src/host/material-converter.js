@@ -1,0 +1,125 @@
+// 把原始材料（PDF / EPUB / .scroll.html / Office 等）转换为 temp 缓存，
+// 供插件摄入队列与 Agent 工具直接调用；不读取任何凭据，不依赖外部后台脚本。
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { findMaterialCache, isCacheableMaterial } from '../core/material-cache.js'
+
+const SCRIPT = path.join(import.meta.dirname, '..', '..', 'scripts', 'prepare-material-cache.py')
+const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
+
+function run(cmd, args, { timeoutMs = 120000, cwd } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, windowsHide: true })
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      try { child.kill() } catch { /* 已退出 */ }
+      reject(new Error(`命令超时：${cmd}`))
+    }, timeoutMs)
+    child.stdout.on('data', (data) => { stdout += data })
+    child.stderr.on('data', (data) => { stderr += data })
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (code === 0) resolve({ stdout, stderr })
+      else reject(new Error(stderr.trim() || `命令退出码 ${code}`))
+    })
+  })
+}
+
+function pythonCandidates() {
+  const home = process.env.DSH_HOME || (process.env.HOME ? `${process.env.HOME}/.dsh` : null) || `${os.homedir()}/.dsh`
+  return [
+    process.env.DSH_WIKI_PYTHON,
+    'python',
+    'python3',
+    path.join(home, 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe'),
+    path.join(home, 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'bin', 'python3'),
+  ].filter(Boolean)
+}
+
+let docsPythonCache
+let basicPythonCache
+
+async function probePython(candidate, expression) {
+  try {
+    await run(candidate, ['-c', `import importlib.util as u; raise SystemExit(0 if (${expression}) else 1)`], { timeoutMs: 15000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 找到能 import 文档转换依赖（markitdown 或 fitz）的 Python。 */
+export async function findMaterialPython({ docs = true } = {}) {
+  if (docs && docsPythonCache !== undefined) return docsPythonCache
+  if (!docs && basicPythonCache !== undefined) return basicPythonCache
+  const expression = docs
+    ? "u.find_spec('fitz') or u.find_spec('markitdown')"
+    : 'True'
+  let found = null
+  for (const candidate of pythonCandidates()) {
+    if (await probePython(candidate, expression)) { found = candidate; break }
+  }
+  if (docs) docsPythonCache = found
+  else basicPythonCache = found
+  return found
+}
+
+/**
+ * 把单个材料转换为 temp 缓存；已存在缓存默认直接复用。
+ * @returns {Promise<{status:'cached'|'ok', mdRel:string, images:number, method:string|null, cache:object}>}
+ */
+export async function convertMaterialToCache(vaultRoot, materialRel, { force = false, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const rel = String(materialRel ?? '').replace(/\\/g, '/')
+  if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
+  if (!isCacheableMaterial(rel)) throw new Error(`不是可转换材料：${rel}`)
+  const abs = path.resolve(vaultRoot, ...rel.split('/'))
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
+
+  const existing = !force ? findMaterialCache(vaultRoot, rel) : null
+  if (existing) {
+    return { status: 'cached', mdRel: existing.mdRel, images: 0, method: null, cache: existing }
+  }
+
+  const isScroll = /\.scroll\.html$/i.test(rel)
+  const python = await findMaterialPython({ docs: !isScroll })
+  if (!python) {
+    throw new Error('未找到可用的 Python 文档转换环境：需要安装 markitdown 或 PyMuPDF（fitz）；扫描版 PDF 还需要 rapidocr_onnxruntime。可设置环境变量 DSH_WIKI_PYTHON 指向可用 Python。')
+  }
+  const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json']
+  if (force) args.push('--force')
+  const { stdout, stderr } = await run(python, args, { timeoutMs })
+  const resultLine = stdout.split(/\r?\n/).reverse().find((line) => line.startsWith('RESULT '))
+  if (!resultLine) {
+    throw new Error(`材料转换脚本没有返回结果：${(stderr || stdout).trim().slice(-500) || '空输出'}`)
+  }
+  let parsed
+  try { parsed = JSON.parse(resultLine.slice('RESULT '.length)) } catch (error) {
+    throw new Error(`材料转换结果无法解析：${error.message}`)
+  }
+  if (parsed?.status === 'failed' || parsed?.status === 'error') {
+    throw new Error(parsed.error || '材料转换失败')
+  }
+  const cache = findMaterialCache(vaultRoot, rel)
+  if (!cache) throw new Error(`材料转换完成但没有找到缓存 markdown：${rel}`)
+  return {
+    status: parsed.status === 'cached' ? 'cached' : 'ok',
+    mdRel: cache.mdRel,
+    images: parsed.images ?? 0,
+    method: parsed.method ?? null,
+    cache,
+  }
+}

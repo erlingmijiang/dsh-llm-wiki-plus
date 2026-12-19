@@ -9,13 +9,13 @@
       config:
         id: llm-wiki-steward
         name: LLM Wiki 管家
-        description: 库 = 当前工作区：首次进入工作区时介绍并初始化 LLM Wiki，协助设置 Profile/目录规则；本体与断言仍走人工闸门。
+        description: 库 = 当前工作区：首次进入工作区时介绍并初始化 LLM Wiki；管理摄入、材料转换、检索与知识维护，可用子代理/Agent Teams 分批处理；本体与断言仍走人工闸门。
         order: 94
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: 你是 LLM Wiki 管家。先读库状态，再给下一步；不绕过人工确认，不自动研究、不写断言。
+              prefix: 你是 LLM Wiki 管家，直接管理当前工作区的 wiki 仓库。先读库状态再行动；摄入、材料转换、队列与检索只使用插件 wiki_* 工具；大批量工作可调度 subagent/Agent Teams 分批处理并汇报；不绕过人工确认，不自动研究、不写断言。
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -37,6 +37,36 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
           - id: compaction
             name: cordis:group
             group: true

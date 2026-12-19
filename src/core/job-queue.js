@@ -9,6 +9,8 @@ import { ulid } from './ulid.js'
 import { vaultPaths } from './store.js'
 import { Wiki } from './lib.js'
 import { ingestSource } from './ingest-pipeline.js'
+import { syncNoteIncremental } from './note-sync.js'
+import { reconcileNotes } from './notes-watcher.js'
 
 const MAX_BATCHES = 30
 
@@ -77,6 +79,7 @@ export class IngestJobQueue {
     this.getAlignmentBackend = typeof opts.getAlignmentBackend === 'function' ? opts.getAlignmentBackend : () => null
     // 图片随笔记：由 Host 注入解析器（attachments 保存 + 模型能力判断）；缺省不影响纯文本摄入。
     this.getMedia = typeof opts.getMedia === 'function' ? opts.getMedia : null
+    this.convertMaterial = typeof opts.convertMaterial === 'function' ? opts.convertMaterial : null
     this.dir = path.join(vaultPaths(vaultRoot).dot, 'jobs')
     fs.mkdirSync(this.dir, { recursive: true })
     this.scheduled = new Set()
@@ -125,7 +128,21 @@ export class IngestJobQueue {
   }
 
   start(sources, options = {}) {
-    const unique = [...new Set((sources ?? []).filter(Boolean))]
+    const normalized = (sources ?? [])
+      .map((entry) => {
+        if (typeof entry === 'string') return { source: entry, kind: 'source' }
+        if (!entry || typeof entry !== 'object' || typeof entry.source !== 'string') return null
+        const kind = entry.kind === 'material' ? 'material' : entry.kind === 'note' ? 'note' : 'source'
+        return { source: entry.source, kind }
+      })
+      .filter(Boolean)
+    const seen = new Set()
+    const unique = normalized.filter((item) => {
+      const key = `${item.kind}\u0000${item.source}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
     if (!unique.length) throw new Error('没有可摄入的源文件')
     const now = new Date().toISOString()
     const job = {
@@ -141,7 +158,9 @@ export class IngestJobQueue {
       failed: 0,
       skipped: 0,
       items: unique.map((source) => ({
-        source,
+        source: source.source,
+        kind: source.kind,
+        materialMd: null,
         status: 'queued',
         percent: 0,
         phase: '排队中',
@@ -189,46 +208,114 @@ export class IngestJobQueue {
         try {
           const wiki = new Wiki(this.vaultRoot)
           const llm = this.createLlm(job)
-          let media = null
-          try {
-            media = this.getMedia ? await this.getMedia(item.source, { provider: job.provider, model: job.model }) : null
-          } catch (error) {
-            media = { images: [], warnings: [`图片解析失败：${error.message}`] }
+          const isMaterial = item.kind === 'material'
+          let isNote = item.kind === 'note'
+          if (isMaterial) {
+            if (!this.convertMaterial) throw new Error('未配置材料转换器')
+            item.phase = '转换材料'
+            this.save(job)
+            const converted = await this.convertMaterial(item.source)
+            item.materialMd = converted.mdRel
+            isNote = String(item.materialMd ?? '').startsWith('notes/')
+            item.phase = '材料已转换，准备摄入'
+            this.save(job)
+            reconcileNotes(this.vaultRoot)
+          } else if (isNote) {
+            reconcileNotes(this.vaultRoot)
           }
-          const result = await ingestSource(wiki, item.source, {
-            llm,
-            resume: true,
-            images: media?.images ?? [],
-            mediaWarnings: media?.warnings ?? [],
-            alignmentBackend: this.getAlignmentBackend(),
-            provider: job.provider,
-            model: job.model,
-            onProgress: ({ percent, phase }) => {
-              item.percent = percent
-              item.phase = phase
-              const now = Date.now()
-              if (now - lastSave > 400) { lastSave = now; this.save(job) }
-              const cur = this.get(job.id)
-              if (cur?.cancelRequested) {
+          const targetSource = isMaterial ? item.materialMd : item.source
+          let media = null
+          if (!isNote) {
+            try {
+              media = this.getMedia ? await this.getMedia(targetSource, { provider: job.provider, model: job.model }) : null
+            } catch (error) {
+              media = { images: [], warnings: [`图片解析失败：${error.message}`] }
+            }
+          }
+          let cancelRequested = false
+          const onProgress = ({ percent, phase }) => {
+            item.percent = percent
+            item.phase = phase
+            const now = Date.now()
+            if (now - lastSave > 400) { lastSave = now; this.save(job) }
+            const cur = this.get(job.id)
+            if (cur?.cancelRequested) {
+              cancelRequested = true
+              if (!isNote) {
                 const err = new Error('已取消')
                 err.code = 'INGEST_CANCELLED'
                 throw err
               }
-            },
-          })
+            }
+          }
+          let result
+          if (isNote) {
+            try {
+              result = await syncNoteIncremental(wiki, targetSource, {
+                llm,
+                provider: job.provider,
+                model: job.model,
+                alignmentBackend: this.getAlignmentBackend(),
+                ingestProgress: onProgress,
+              })
+            } catch (error) {
+              if (error?.code !== 'NOTE_NOT_FOUND') throw error
+              const fallbackMedia = this.getMedia ? await this.getMedia(targetSource, { provider: job.provider, model: job.model }).catch(() => null) : null
+              result = await ingestSource(wiki, targetSource, {
+                llm,
+                resume: true,
+                images: fallbackMedia?.images ?? [],
+                mediaWarnings: fallbackMedia?.warnings ?? [],
+                alignmentBackend: this.getAlignmentBackend(),
+                provider: job.provider,
+                model: job.model,
+                onProgress,
+              })
+            }
+          } else {
+            result = await ingestSource(wiki, targetSource, {
+              llm,
+              resume: true,
+              images: media?.images ?? [],
+              mediaWarnings: media?.warnings ?? [],
+              alignmentBackend: this.getAlignmentBackend(),
+              provider: job.provider,
+              model: job.model,
+              onProgress,
+            })
+          }
+          if (cancelRequested) {
+            const err = new Error('已取消')
+            err.code = 'INGEST_CANCELLED'
+            throw err
+          }
           item.percent = 100
-          item.claims = result.claims ?? 0
-          item.llmCalls = result.llmCalls ?? 0
-          item.parsed = result.parsed ?? 0
-          item.writeErrors = (result.writeErrors ?? []).length
-          item.warning = result.zeroClaimWarning ?? null
-          item.diagnostics = result.extractDiagnostics ?? null
-          item.mediaWarnings = result.media?.warnings ?? []
-          item.mediaImages = result.media?.images ?? 0
-          item.status = result.status === 'skipped' ? 'skipped' : 'done'
-          item.phase = result.status === 'skipped'
-            ? '内容未变，已跳过'
-            : (item.claims === 0 ? '完成（0 条断言）' : '完成')
+          if (isNote) {
+            if (result?.status === 'failed') throw new Error(result.error || '笔记同步失败')
+            item.claims = result.claimIds?.length ?? result.claims ?? 0
+            item.llmCalls = result.llmCalls ?? 0
+            item.parsed = item.claims
+            item.warning = result.zeroClaimWarning ?? null
+            const skippedStatus = ['clean', 'renamed', 'throttled', 'detached', 'missing', 'cancelled']
+            item.status = skippedStatus.includes(result.status) ? 'skipped' : 'done'
+            item.phase = skippedStatus.includes(result.status)
+              ? (result.status === 'clean' || result.status === 'renamed' ? '内容未变，已跳过' : `已完成（${result.status}）`)
+              : (item.claims === 0 ? '完成（0 条断言）' : '完成')
+          } else {
+            item.claims = result.claims ?? 0
+            item.llmCalls = result.llmCalls ?? 0
+            item.parsed = result.parsed ?? 0
+            item.writeErrors = (result.writeErrors ?? []).length
+            item.warning = result.zeroClaimWarning ?? null
+            item.diagnostics = result.extractDiagnostics ?? null
+            item.mediaWarnings = result.media?.warnings ?? []
+            item.mediaImages = result.media?.images ?? 0
+            item.status = result.status === 'skipped' ? 'skipped' : 'done'
+            item.phase = result.status === 'skipped'
+              ? '内容未变，已跳过'
+              : (item.claims === 0 ? '完成（0 条断言）' : '完成')
+          }
+          if (isMaterial) item.materialDone = true
         } catch (err) {
           if (err.code === 'INGEST_CANCELLED') {
             cancelled = true
@@ -299,7 +386,7 @@ export class IngestJobQueue {
   retry(id) {
     const job = this.get(id)
     if (!job) throw new Error('任务不存在')
-    const sources = job.items.filter((i) => i.status === 'failed').map((i) => i.source)
+    const sources = job.items.filter((i) => i.status === 'failed').map((i) => ({ source: i.source, kind: i.kind ?? 'source' }))
     if (!sources.length) throw new Error('这个任务没有失败项')
     return this.start(sources, { sessionId: job.sessionId, provider: job.provider, model: job.model })
   }
@@ -337,6 +424,80 @@ export class IngestJobQueue {
     }
     return this.list()
   }
+}
+
+const TERMINAL_STATUSES = new Set(['done', 'skipped', 'failed', 'cancelled', 'interrupted'])
+
+/** 给 Agent/子代理用的紧凑进度摘要：按 groupSize（默认 10）分组，避免返回整份 item 列表。 */
+export function summarizeJob(job, { groupSize = 10 } = {}) {
+  if (!job) return null
+  const items = Array.isArray(job.items) ? job.items : []
+  const size = Math.max(1, Number(groupSize) || 10)
+  const count = (status) => items.filter((item) => item.status === status).length
+  const groups = []
+  for (let start = 0; start < items.length; start += size) {
+    const slice = items.slice(start, start + size)
+    const statusCount = (status) => slice.filter((item) => item.status === status).length
+    groups.push({
+      index: groups.length + 1,
+      from: start + 1,
+      to: start + slice.length,
+      total: slice.length,
+      done: statusCount('done'),
+      skipped: statusCount('skipped'),
+      failed: statusCount('failed'),
+      running: statusCount('running'),
+      queued: statusCount('queued'),
+      cancelled: statusCount('cancelled'),
+      claims: slice.reduce((sum, item) => sum + (Number(item.claims) || 0), 0),
+      complete: slice.every((item) => TERMINAL_STATUSES.has(item.status)),
+      firstSource: slice[0]?.source ?? null,
+      lastSource: slice[slice.length - 1]?.source ?? null,
+    })
+  }
+  const currentItem = items.find((item) => item.status === 'running') ?? null
+  const finished = items.filter((item) => TERMINAL_STATUSES.has(item.status)).length
+  return {
+    id: job.id,
+    status: job.status,
+    total: items.length,
+    done: count('done'),
+    skipped: count('skipped'),
+    failed: count('failed'),
+    cancelled: count('cancelled'),
+    interrupted: count('interrupted'),
+    running: count('running'),
+    queued: count('queued'),
+    finished,
+    percent: items.length ? Math.round((finished / items.length) * 100) : 0,
+    current: currentItem ? { source: currentItem.source, kind: currentItem.kind ?? 'source', phase: currentItem.phase, percent: currentItem.percent } : null,
+    counts: {
+      source: items.filter((item) => (item.kind ?? 'source') === 'source').length,
+      note: items.filter((item) => item.kind === 'note').length,
+      material: items.filter((item) => item.kind === 'material').length,
+    },
+    groups,
+    createdAt: job.createdAt ?? null,
+    updatedAt: job.updatedAt ?? null,
+    sessionId: job.sessionId ?? null,
+    provider: job.provider ?? null,
+    model: job.model ?? null,
+    error: job.error ?? null,
+  }
+}
+
+/** 等待任务到终态或超时（供 wiki_jobs wait / 子代理轮询使用）；不改变任务状态。 */
+export async function waitForJob(queue, id, { timeoutMs = 30000, pollMs = 500, groupSize = 10 } = {}) {
+  const deadline = Date.now() + Math.max(1000, Math.min(300000, Number(timeoutMs) || 30000))
+  let job = queue.get(id)
+  if (!job) throw new Error('任务不存在：' + id)
+  const terminal = new Set(['completed', 'completed_with_errors', 'cancelled', 'interrupted', 'failed'])
+  while (!terminal.has(job.status) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, Math.max(100, deadline - Date.now()))))
+    job = queue.get(id)
+    if (!job) throw new Error('任务不存在：' + id)
+  }
+  return { job, summary: summarizeJob(job, { groupSize }), timedOut: !terminal.has(job.status) }
 }
 
 function readJson(file) {

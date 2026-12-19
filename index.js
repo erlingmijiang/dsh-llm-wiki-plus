@@ -12,7 +12,7 @@ import { pendingItems, accept, reject, defer, queueStats, enqueue, getItem, allI
 import { generateReviewInsight, readReviewInsight } from './src/core/review-insight.js'
 import { makeIngestLlm, listAvailableModels, makeChatLlm, parseClaimsFromText } from './src/host/llm-adapter.js'
 import { alignWithLangExtract } from './src/host/langextract-adapter.js'
-import { IngestJobQueue, ingestSlot, ingestSlots, resetIngestSlots } from './src/core/job-queue.js'
+import { IngestJobQueue, ingestSlot, ingestSlots, resetIngestSlots, summarizeJob, waitForJob } from './src/core/job-queue.js'
 import { removeVaultEntry } from './src/core/vault-list.js'
 import { planIntake, applyIntake, DEFAULT_MAX_FILES } from './src/core/source-intake.js'
 import { lintVault } from './src/core/lint.js'
@@ -58,9 +58,11 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { listSourceFiles, findEvidenceSource } from './src/core/source-layout.js'
 import { pagePathForEntity } from './src/core/page-path.js'
 import { listIntakeCandidates, validateIntakeSources } from './src/core/intake-candidates.js'
+import { planNoteIngestBatch } from './src/core/ingest-batch-plan.js'
 import { collectNoteImages } from './src/core/note-media.js'
 import { writeSecret, secretStatus } from './src/core/key-store.js'
 import { runDocumentConversion, isConvertibleDocument } from './src/host/doc-converter.js'
+import { convertMaterialToCache } from './src/host/material-converter.js'
 import { runAgentResearch } from './src/host/research-runner.js'
 import { searchWeb as searchWebImpl, fetchUrl as fetchUrlImpl, providerAvailability, resolveCredential, CREDENTIAL_REFS, PROVIDER_LABELS } from './src/host/search-router.js'
 import {
@@ -84,6 +86,7 @@ import {
 } from './src/core/research-task.js'
 import { NotesWatcher, reconcileNotes } from './src/core/notes-watcher.js'
 import { syncNoteIncremental, syncDirtyNotes, readNoteSyncState, adoptIngestedNoteBaselines } from './src/core/note-sync.js'
+import { listNotes } from './src/core/notes-index.js'
 import { listChangesets, readVersionState, revertChangeset, recordChangeset } from './src/core/changesets.js'
 import { claimsVersionHash, notesVersionHash } from './src/core/version-state.js'
 import { QueryCache, queryCacheKey } from './src/core/query-cache.js'
@@ -145,6 +148,8 @@ function jobQueueFor(ctx, vault) {
       getAlignmentBackend: () => alignmentBackendFor(ctx),
       // 图像随笔记：队列执行前解析该源引用的本地图片（多模态模型才发送）。
       getMedia: (source, model) => prepareNoteImages(ctx, vault, source, model),
+      // 原始材料转换：PDF/EPUB/.scroll.html/Office 自动写入 temp 缓存（PDF 含 OCR 兜底）。
+      convertMaterial: (materialRel) => convertMaterialToCache(vault, materialRel),
     }))
   }
   return jobQueues.get(vault)
@@ -776,13 +781,14 @@ export function apply(ctx) {
 
   lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ingest',
-    description: '摄入源文件，或对手工指定的笔记做段落级增量同步。source=普通源摄入；note=noteId/路径增量同步；allDirty=true 串行同步全部待同步笔记。结构 watcher 不自动调用 LLM。',
+    description: '单源或笔记同步入口：source=普通源摄入（同步返回）；note=noteId/路径增量同步；allDirty=true 处理全部待同步/可退休笔记。note/allDirty 默认进入持久后台队列并立即返回 jobId（用 wiki_jobs 查进度）；background=false 才同步等待。watcher 不自动调用 LLM。',
     parameters: {
       type: 'object',
       properties: {
         source: { type: 'string', description: '相对 vault 的源路径，如 sources/<hash>/foo.md；旧 raw/sources/foo.md 仍兼容' },
         note: { type: 'string', description: '要增量同步的 noteId 或 notes/ 路径；与 source 二选一' },
         allDirty: { type: 'boolean', default: false, description: '手动串行同步全部 dirty 笔记' },
+        background: { type: 'boolean', default: true, description: 'note/allDirty 是否进入后台队列立即返回 jobId（默认 true）；false 时同步等待结果' },
         provider: { type: 'string', description: 'LLM provider（可选，默认用 DSH 第一个可用 provider）' },
         model: { type: 'string', description: '模型 ID（可选）' },
         resume: { type: 'boolean', default: true },
@@ -791,7 +797,7 @@ export function apply(ctx) {
     },
 
     output: textOutput,
-    async execute(input) {
+    async execute(input, exec) {
       const vault = requireVault(ctx)
       const wiki = new Wiki(vault)
       const model = pickModel(input)
@@ -801,12 +807,50 @@ export function apply(ctx) {
           if (input.source) throw new Error('note/allDirty 与 source 不能同时使用')
           // 手动语义同步前先做一次零 LLM 结构对账，确保 noteId/改名/detached 最新。
           reconcileNotes(vault)
+          try { await adoptIngestedNoteBaselines(wiki) } catch { /* 基线补全失败不阻断 */ }
           const syncOptions = {
             llm,
             provider: model?.provider,
             model: model?.model,
             alignmentBackend: alignmentBackendFor(ctx),
             actor: 'agent:manual-note-sync',
+          }
+          const background = input.background !== false
+          if (background) {
+            let items
+            if (input.allDirty) {
+              const dirty = listNotes(vault, { status: 'dirty' })
+              const detached = listNotes(vault, { status: 'detached' }).filter((record) => {
+                try { return Boolean(readNoteSyncState(vault, record.noteId)) } catch { return true }
+              })
+              items = [...dirty, ...detached].map((record) => ({ source: record.path, kind: 'note' }))
+            } else {
+              const record = listNotes(vault).find((item) => item.noteId === input.note
+                || item.path === String(input.note).replace(/\\/g, '/')
+                || item.path === `notes/${String(input.note).replace(/\\/g, '/').replace(/^notes\//, '')}`)
+              if (!record) throw new Error(`找不到笔记索引：${input.note}`)
+              items = [{ source: record.path, kind: 'note' }]
+            }
+            if (!items.length) {
+              return { content: [{ type: 'text', text: JSON.stringify({ ok: true, queued: 0, message: '没有待同步笔记' }, null, 2) }] }
+            }
+            const job = jobQueueFor(ctx, vault).start(items, {
+              provider: model?.provider,
+              model: model?.model,
+              sessionId: exec?.agent?.id ?? null,
+            })
+            return {
+              content: [{
+                type: 'text',
+                text: JSON.stringify({
+                  ok: true,
+                  jobId: job.id,
+                  queued: job.total,
+                  summary: summarizeJob(job),
+                  next: '用 wiki_jobs action=get/wait 查看进度；每完成约 10 个汇报一次。',
+                }, null, 2),
+              }],
+            }
           }
           return ingestSlot(readSettings().maxIngestConcurrency, () => input.allDirty
             ? syncDirtyNotes(wiki, syncOptions)
@@ -1154,7 +1198,7 @@ export function apply(ctx) {
   // ─── 仓库管理工具（批量摄入 / 队列 / 体检 / 索引 / 配置）────────
   lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ingest_batch',
-    description: '批量纳管并摄入：库外文件复制进 sources/<内容哈希>/（不移动原件），旧 raw/sources 原地兼容；notes 不重复复制。按内容哈希去重；默认最多 20 个，超出要 all=true。纯文本直接入队；PDF/图片/音频/PPT 等作为 needsProcessing 返回，由 Agent 决定转换。返回 jobId，进度用 wiki_jobs 查。',
+    description: '一键后台批量摄入：支持 notes/ 目录、sources、文件或目录。notes 文本按笔记同步入队（不复制进 sources）；PDF/EPUB/.scroll.html/Office 材料自动转换成 temp 缓存（优先复用缓存，PDF 含文本抽取与 OCR 兜底）；库外纯文本复制到 sources/<内容哈希>/。立即返回 jobId，不会阻塞本轮；用 wiki_jobs 查进度、wait 等待、cancel/retry/resume 管理。默认最多 20 个，超过需 all=true；dryRun=true 只返回将处理的清单。',
     parameters: {
       type: 'object',
       properties: {
@@ -1162,6 +1206,7 @@ export function apply(ctx) {
         recursive: { type: 'boolean', default: true },
         maxFiles: { type: 'number', default: 20 },
         all: { type: 'boolean', default: false, description: '超过 maxFiles 时确认执行' },
+        dryRun: { type: 'boolean', default: false, description: '只扫描并返回将处理的 note/material/source 条目，不启动队列、不复制文件' },
         provider: { type: 'string', description: '临时覆盖模型 provider' },
         model: { type: 'string', description: '临时覆盖模型 ID' },
       },
@@ -1186,32 +1231,59 @@ export function apply(ctx) {
           if (abs === notesRoot || abs.startsWith(notesRoot + path.sep)) noteTargets.push(abs)
           else otherPaths.push(raw)
         }
-        // notes/ 下的文件走笔记白名单（不复制进 sources）：只选未处理且不在忽略清单的候选。
-        const noteSources = []
+        const items = []
+        const seen = new Set()
+        const addItem = (source, kind) => {
+          const key = `${kind}\u0000${source}`
+          if (seen.has(key)) return
+          seen.add(key)
+          items.push({ source, kind })
+        }
+        const ignored = new Set(readIngestIgnores(vault).map((item) => item.path))
         if (noteTargets.length) {
-          const ignored = new Set(readIngestIgnores(vault).map((item) => item.path))
-          for (const candidate of listIntakeCandidates(vault).candidates) {
-            if (candidate.origin !== 'notes' || candidate.processed || ignored.has(candidate.path)) continue
-            const abs = path.join(vault, ...candidate.path.split('/'))
-            if (noteTargets.some((target) => abs === target || abs.startsWith(target + path.sep))) noteSources.push(candidate.path)
-          }
+          reconcileNotes(vault)
+          const planned = planNoteIngestBatch(vault, noteTargets, { ignored })
+          for (const item of planned.items) addItem(item.source, item.kind)
         }
         const plan = planIntake(vault, otherPaths, {
           recursive: input.recursive,
           maxFiles: input.maxFiles ?? DEFAULT_MAX_FILES,
           all: input.all,
         })
-        const copied = applyIntake(plan)
-        const sources = [...noteSources, ...plan.sources]
+        for (const source of plan.sources) addItem(source, 'source')
         const limit = input.maxFiles ?? DEFAULT_MAX_FILES
-        if (sources.length > limit && input.all !== true) {
-          const err = new Error(`本次将摄入 ${sources.length} 个文件，超过单次上限 ${limit}；确认全部摄入请显式带 all=true`)
+        if (items.length > limit && input.all !== true) {
+          const err = new Error(`本次将处理 ${items.length} 个文件，超过单次上限 ${limit}；确认全部处理请显式带 all=true`)
           err.code = 'INTAKE_TOO_MANY'
-          err.count = sources.length
+          err.count = items.length
           err.maxFiles = limit
           throw err
         }
-        if (!sources.length) {
+        const counts = {
+          note: items.filter((item) => item.kind === 'note').length,
+          material: items.filter((item) => item.kind === 'material').length,
+          source: items.filter((item) => item.kind === 'source').length,
+        }
+        if (input.dryRun === true) {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                ok: true,
+                dryRun: true,
+                count: items.length,
+                counts,
+                items: items.slice(0, 200),
+                itemsTruncated: items.length > 200,
+                needsProcessing: plan.needsProcessing.slice(0, 50),
+                rejected: plan.rejected.slice(0, 50),
+                duplicates: plan.duplicates.length,
+                hint: '确认后去掉 dryRun 并带上 all=true（超过单次上限时）再次调用；可用 group 分批交给子代理。',
+              }, null, 2),
+            }],
+          }
+        }
+        if (!items.length) {
           return {
             content: [{
               type: 'text',
@@ -1229,8 +1301,9 @@ export function apply(ctx) {
             }],
           }
         }
+        const copied = applyIntake(plan)
         const model = pickModel(input)
-        const job = jobQueueFor(ctx, vault).start(sources, {
+        const job = jobQueueFor(ctx, vault).start(items, {
           provider: model?.provider,
           model: model?.model,
           sessionId: exec?.agent?.id ?? null,
@@ -1242,6 +1315,7 @@ export function apply(ctx) {
               ok: true,
               jobId: job.id,
               queued: job.total,
+              counts,
               copied: copied.length,
               duplicates: plan.duplicates.length,
               rejected: plan.rejected.length,
@@ -1249,8 +1323,10 @@ export function apply(ctx) {
               needsProcessingCount: plan.needsProcessing.length,
               model: model ? `${model.provider}/${model.model}` : 'DSH 默认',
               sessionId: job.sessionId,
-              sources: job.items.map((i) => i.source),
+              items: job.items.slice(0, 50).map((item) => ({ source: item.source, kind: item.kind })),
+              summary: summarizeJob(job),
               rejectedDetail: plan.rejected.slice(0, 20),
+              next: '用 wiki_jobs action=get/wait 查看进度；每完成约 10 个汇报一次；失败项可 wiki_jobs retry 或 resume。',
             }, null, 2),
           }],
         }
@@ -1268,12 +1344,16 @@ export function apply(ctx) {
 
   lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_jobs',
-    description: '摄入队列管理：list 列表（含全局并发占用）、get 单任务详情、cancel 取消、clear 清空已结束、retry 重试失败项、resume 续跑中断/取消的批次。',
+    description: '摄入队列管理：list 列表（含全局并发占用与每组进度摘要）、get 单任务详情（summary + 分页 items）、wait 阻塞等待至多 timeoutMs 到终态或超时、cancel 取消、clear 清空已结束、retry 重试失败项、resume 续跑中断/取消的批次。每 10 个一组的摘要见 summary.groups，适合向用户分批汇报。',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'get', 'cancel', 'clear', 'retry', 'resume'], default: 'list' },
-        id: { type: 'string', description: '任务 ID（get/cancel/retry/resume 必填）' },
+        action: { type: 'string', enum: ['list', 'get', 'wait', 'cancel', 'clear', 'retry', 'resume'], default: 'list' },
+        id: { type: 'string', description: '任务 ID（get/wait/cancel/retry/resume 必填）' },
+        timeoutMs: { type: 'number', default: 30000, description: 'wait 最多等待毫秒数（1s–300s），到终态或超时返回' },
+        groupSize: { type: 'number', default: 10, description: '进度摘要每组条目数' },
+        limit: { type: 'number', default: 50, description: 'get/wait 返回 items 的最大条数' },
+        offset: { type: 'number', default: 0, description: 'get/wait items 起始偏移' },
       },
       required: ['action'],
     },
@@ -1282,34 +1362,38 @@ export function apply(ctx) {
       const vault = requireVault(ctx)
       const queue = jobQueueFor(ctx, vault)
       const action = input.action ?? 'list'
+      const groupSize = Math.max(1, Number(input.groupSize) || 10)
+      const limit = Math.max(1, Math.min(200, Number(input.limit) || 50))
+      const offset = Math.max(0, Number(input.offset) || 0)
+      const pack = (job, extra = {}) => ({
+        ok: true,
+        ...extra,
+        summary: summarizeJob(job, { groupSize }),
+        itemCount: Array.isArray(job?.items) ? job.items.length : 0,
+        offset,
+        limit,
+        items: (job?.items ?? []).slice(offset, offset + limit),
+      })
       try {
         if (action === 'list') {
-          const jobs = queue.list().map((j) => ({
-            id: j.id,
-            status: j.status,
-            total: j.total,
-            done: j.done,
-            skipped: j.skipped,
-            failed: j.failed,
-            provider: j.provider,
-            model: j.model,
-            sessionId: j.sessionId,
-            createdAt: j.createdAt,
-            updatedAt: j.updatedAt,
-          }))
+          const jobs = queue.list().map((job) => summarizeJob(job, { groupSize }))
           return { content: [{ type: 'text', text: JSON.stringify({ ok: true, slots: ingestSlots(), jobs }, null, 2) }] }
         }
         if (action === 'clear') {
-          return { content: [{ type: 'text', text: JSON.stringify({ ok: true, jobs: queue.clearFinished() }, null, 2) }] }
+          return { content: [{ type: 'text', text: JSON.stringify({ ok: true, jobs: queue.clearFinished().map((job) => summarizeJob(job, { groupSize })) }, null, 2) }] }
         }
         if (!input.id) throw new Error(action + ' 需要 id')
+        if (action === 'wait') {
+          const waited = await waitForJob(queue, input.id, { timeoutMs: input.timeoutMs ?? 30000, groupSize })
+          return { content: [{ type: 'text', text: JSON.stringify(pack(waited.job, { timedOut: waited.timedOut }), null, 2) }] }
+        }
         let job
         if (action === 'get') job = queue.get(input.id)
         else if (action === 'cancel') job = queue.cancel(input.id)
         else if (action === 'retry') job = queue.retry(input.id)
         else if (action === 'resume') job = queue.resume(input.id)
         if (!job) throw new Error('任务不存在：' + input.id)
-        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, job }, null, 2) }] }
+        return { content: [{ type: 'text', text: JSON.stringify(pack(job), null, 2) }] }
       } catch (err) {
         return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, message: err.message }, null, 2) }] }
       }
@@ -1841,7 +1925,17 @@ export function apply(ctx) {
         const purpose = fs.existsSync(wiki.P.purpose)
           ? fs.readFileSync(wiki.P.purpose, 'utf8').slice(0, 1200)
           : ''
-        return `当前挂载 LLM Wiki 库：${vault}\n可用工具（13 个）：wiki_search（快查）、wiki_ask（深查：impact/history/dispute/gap）、wiki_page（读页面）、wiki_ontology（read/propose/proposals/validate）、wiki_ingest（单文件）、wiki_ingest_batch（批量纳管摄入）、wiki_jobs（队列：list/get/cancel/retry/resume）、wiki_lint（scan 结构体检 / gaps 语义缺口）、wiki_index（stats/rebuild/verify/repair）、wiki_config（get/set/repair）、wiki_assert（apply 或 propose 断言变更）、wiki_review（审阅）、wiki_health（体检汇总）。\n规则：本体与既有断言的变更必须用 propose，人工在 UI 批准/接受后才生效；修复只动可重建物（索引/页面/断链）。\n本体版本：${ont?.version ?? '未知'}；类：${Object.keys(ont?.classes ?? {}).join('、')}。\n${purpose}`
+        return `当前挂载 LLM Wiki 库：${vault}
+可用工具（17 个）：wiki_search（快查）、wiki_ask（深查：impact/history/dispute/gap）、wiki_page、wiki_ontology、wiki_ingest（单篇/单源/全 dirty 同步）、wiki_ingest_batch（批量目录/材料摄入，后台队列）、wiki_jobs（队列：list/get/wait/cancel/retry/resume）、wiki_lint、wiki_index、wiki_config、wiki_assert、wiki_review、wiki_health、wiki_verify、wiki_diff、wiki_compact、wiki_research。
+工作规则（必须遵守）：
+1. 摄入、PDF/EPUB/.scroll.html 材料转换、队列查看一律使用 wiki_* 工具；不要通过 terminal/curl 操作 Studio 网页接口，不要自己另写后台摄入脚本或绕过插件队列。
+2. 批量摄入先用 wiki_ingest_batch（可先 dryRun 查看清单）；它会自动把可转换材料生成 temp 缓存并进入持久后台队列，立即返回 jobId，不要等待整批跑完才结束本轮。
+3. 进度用 wiki_jobs（list/get/wait）查询；每完成约 10 个向用户汇报一次进度与失败项。
+4. 大量文件可调度 subagent / Agent Teams 分批：每个子代理负责约 10 个文件或一个子目录，调用 wiki_ingest_batch 并用 wiki_jobs wait 跟踪；共享任务写 team_task_*，最后汇总每组结果。
+5. 单篇笔记同步用 wiki_ingest note=...；全库 dirty 用 allDirty=true。
+规则：本体与既有断言的变更必须用 propose，人工在 UI 批准/接受后才生效；修复只动可重建物（索引/页面/断链）。
+本体版本：${ont?.version ?? '未知'}；类：${Object.keys(ont?.classes ?? {}).join('、')}。
+${purpose}`
       } catch {
         return `当前挂载 LLM Wiki 库：${vault}，但读取失败。`
       }
@@ -3946,7 +4040,8 @@ export async function handleApi(ctx, action, payload) {
       const queue = jobQueueFor(ctx, vault)
       const model = pickModel(payload)
       const sources = validateIntakeSources(vault, payload.sources, { all: payload.all === true, maxFiles: payload.maxFiles ?? 20 })
-      return queue.start(sources, { provider: model?.provider, model: model?.model, sessionId: payload.sessionId ?? null })
+      const items = sources.map((source) => ({ source, kind: source.startsWith('notes/') ? 'note' : 'source' }))
+      return queue.start(items, { provider: model?.provider, model: model?.model, sessionId: payload.sessionId ?? null })
     }
     case 'listIngestJobs': {
       const vault = requireVault(ctx)

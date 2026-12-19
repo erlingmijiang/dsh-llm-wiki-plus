@@ -11,6 +11,7 @@
 """
 import argparse
 import concurrent.futures
+import json
 import os
 import subprocess
 import sys
@@ -104,6 +105,29 @@ def write_pdf_fitz(pdf, md_path):
         f.write('\n\n'.join(parts) + '\n')
 
 
+def write_pdf_rapidocr(pdf, md_path):
+    """扫描版 PDF 兜底：渲染页面后用本机 rapidocr 识别文字。"""
+    import fitz
+    from rapidocr_onnxruntime import RapidOCR
+    doc = fitz.open(pdf)
+    ocr = RapidOCR()
+    parts = []
+    try:
+        for pno in range(len(doc)):
+            pix = doc[pno].get_pixmap(dpi=120)
+            res, _ = ocr(pix.tobytes('png'))
+            lines = [x[1] for x in (res or []) if x and len(x) > 1 and str(x[1]).strip()]
+            if lines:
+                parts.append('\n'.join(lines))
+    finally:
+        doc.close()
+    if not parts:
+        raise RuntimeError('OCR 也未能识别出文本')
+    os.makedirs(os.path.dirname(md_path), exist_ok=True)
+    with open(md_path, 'w', encoding='utf-8') as f:
+        f.write('\n\n'.join(parts) + '\n')
+
+
 def extract_pdf_images(pdf, images_dir, max_images=200, min_px=64, min_bytes=4096):
     try:
         import fitz
@@ -152,18 +176,42 @@ def convert_one(mat, vault, force=False):
             res = convert_scroll(mat, md_path, images_dir)
         else:
             os.makedirs(cdir, exist_ok=True)
-            try:
-                run_markitdown(mat, md_path)
-                if os.path.getsize(md_path) < 50 and mat.lower().endswith('.pdf'):
-                    raise RuntimeError('markitdown 输出过短')
-            except Exception as primary_err:
-                if mat.lower().endswith('.pdf'):
-                    write_pdf_fitz(mat, md_path)
-                else:
-                    raise primary_err
-            res = {'images': 0, 'chars': os.path.getsize(md_path)}
+            method = 'markitdown'
             if mat.lower().endswith('.pdf'):
-                res['images'] = extract_pdf_images(mat, images_dir)
+                errors = []
+                ok = False
+                try:
+                    run_markitdown(mat, md_path)
+                    if os.path.getsize(md_path) >= 50:
+                        ok = True
+                    else:
+                        errors.append('markitdown 输出过短')
+                        try:
+                            os.remove(md_path)
+                        except OSError:
+                            pass
+                except Exception as primary_err:
+                    errors.append('markitdown: ' + str(primary_err)[:200])
+                if not ok:
+                    try:
+                        write_pdf_fitz(mat, md_path)
+                        method = 'fitz'
+                        ok = True
+                    except Exception as fitz_err:
+                        errors.append('fitz: ' + str(fitz_err)[:200])
+                if not ok:
+                    try:
+                        write_pdf_rapidocr(mat, md_path)
+                        method = 'rapidocr'
+                        ok = True
+                    except Exception as ocr_err:
+                        errors.append('ocr: ' + str(ocr_err)[:200])
+                if not ok:
+                    raise RuntimeError('; '.join(errors))
+                res = {'images': extract_pdf_images(mat, images_dir), 'chars': os.path.getsize(md_path), 'method': method}
+            else:
+                run_markitdown(mat, md_path)
+                res = {'images': 0, 'chars': os.path.getsize(md_path), 'method': method}
         res.update({'file': mat, 'status': 'ok', 'md': md_path, 'sec': round(time.time() - t0, 1)})
         return res
     except Exception as e:
@@ -179,11 +227,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--vault', required=True)
     ap.add_argument('--scope', default='')
+    ap.add_argument('--file', action='append', default=[], help='只处理指定的单个材料文件（可重复）')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--json', action='store_true', help='以 RESULT <json> 行输出每个材料的结果')
     args = ap.parse_args()
-    mats = collect(args.vault, args.scope)
+    mats = [os.path.abspath(f) for f in args.file] if args.file else collect(args.vault, args.scope)
     if args.limit:
         mats = mats[:args.limit]
     print('materials=%d workers=%d' % (len(mats), args.workers), flush=True)
@@ -198,8 +248,11 @@ def main():
             stats[r['status']] = stats.get(r['status'], 0) + 1
             if r['status'] == 'failed':
                 fails.append(r)
-            print('[%d/%d] %s %s %ss %s' % (done, len(mats), r['status'], os.path.basename(r['file']),
-                                             r.get('sec', ''), r.get('error', '')), flush=True)
+            if args.json:
+                print('RESULT ' + json.dumps(r, ensure_ascii=False), flush=True)
+            else:
+                print('[%d/%d] %s %s %ss %s' % (done, len(mats), r['status'], os.path.basename(r['file']),
+                                                 r.get('sec', ''), r.get('error', '')), flush=True)
     print('SUMMARY %s failed=%d' % (stats, len(fails)), flush=True)
     for r in fails[:60]:
         print('FAILED', r['file'], '|', r.get('error'), flush=True)
