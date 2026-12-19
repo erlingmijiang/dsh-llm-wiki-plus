@@ -77,7 +77,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 
 安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；预设内置 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等 DSH 委托工具。管家是 **leader**：负责规划批次、建任务、分派、验收与异常排查；子代理/Agent Teams 是 **worker**：按约 10 个文件或一个子目录执行并汇报；单文件/轻量任务由管家直接处理。不会自动创建会话，也不会启动 dsh-master 的总管预设。
 
-- 版本：`0.1.20`（**Leader/Worker + 多模态/OpenDataLoader 材料链 + 递归通配目录规则**：①管家明确 leader 角色，子代理为 worker，轻量任务主 Agent 直接做；②PDF/EPUB 本地引擎 auto 优先级加入可选 `opendataloader-pdf`，并新增 `wiki_material`：可渲染 PDF 页面供 `read_image` 多模态理解、再把整理稿写入 temp 缓存；EPUB 增加 ziphtml 兜底与图片提取；③【笔记与分类】目录规则改为对整个 `notes/` 递归生效，支持 `*`/`?`/`**`、任意目录文件名通配（如 `*.json`/`*.py` 忽略）和自定义类别（不再限定固定下拉选项）；Agent 草案与摄入候选同步遵循递归忽略规则）
+- 版本：`0.1.21`（**Leader/Worker + 多模态/OpenDataLoader 材料链 + 递归通配目录规则**：①管家明确 leader 角色，子代理为 worker，轻量任务主 Agent 直接做；②PDF/EPUB 本地引擎 auto 优先级加入可选 `opendataloader-pdf`，并新增 `wiki_material`：可渲染 PDF 页面供 `read_image` 多模态理解、再把整理稿写入 temp 缓存；EPUB 增加 ziphtml 兜底与图片提取；③【笔记与分类】目录规则改为对整个 `notes/` 递归生效，支持 `*`/`?`/`**`、任意目录文件名通配（如 `*.json`/`*.py` 忽略）和自定义类别（不再限定固定下拉选项）；Agent 草案与摄入候选同步遵循递归忽略规则）
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
 - 私用版另见 `dsh-llm-wiki-plus-personal`；本版本不包含冻结分享/导出能力。
@@ -679,6 +679,7 @@ npm run graph:harness
 | **v0.1.18** | **后台 runner 与 OCR 脚本**：加入脱离插件的后台 runner 与扫描 PDF OCR 兜底脚本（v0.1.19 已移除独立 runner，改由插件持久队列承接）。 |
 | **v0.1.19** | **Agent 直接接管摄入 + 子代理分派**：①管家预设补齐 `subagent`、`subagent_fork`、`send_message`、`team_task_*` 等 DSH 委托工具，Agent 可调度子代理/Agent Teams 分批处理；②`wiki_ingest_batch` 直接接收 `notes/`、目录与 PDF/EPUB/.scroll.html 材料，自动转换并复用 `temp` 缓存、随后进入持久队列；③`wiki_jobs` 新增 `wait` 与每 10 个一组的进度摘要；④系统提示词明确禁止用 terminal/curl 操作 Studio 接口或另写后台摄入脚本。417 测试 |
 | **v0.1.20** | **Leader/Worker + 多模态材料链 + 递归通配目录规则**：①管家 persona/系统提示明确 leader 角色：规划、分派 worker、验收、排查异常与重试；轻量任务直接执行；②`wiki_material` 新工具：单材料多引擎转换、PDF 页面渲染成 PNG 供 `read_image` 调用多模态模型、`save_markdown` 回写 temp 缓存；`prepare-material-cache.py` auto 增加按需的 `opendataloader-pdf` 引擎（需 Java 11+ 与 pip 安装），EPUB 增加 ziphtml 兜底和图片提取；③目录规则递归覆盖整个 notes/，支持 `**`、任意层文件名通配忽略（`*.json`/`*.py` 等）与自定义类别；Studio 类别改为可输入 datalist、默认类别可自定义、Agent 草案与摄入候选/规划/索引同步遵循；④保留 420 测试全绿 |
+| **v0.1.21** | **PDF 页面渲染 Python 探测修正**：`wiki_material render_pages` 改为只选择能 import PyMuPDF（fitz）的 Python，避免多 Python 环境命中无 fitz 的解释器。420 测试全绿 |
 | **v0.1.7** | **修复预设加载**：`tool-fs-search` 补上必填 `sampleOverCapGlobResults: false`，解决「LLM Wiki 管家」选择时报 `invalid config`。381 测试 |
 | **v0.1.6** | **LLM Wiki 管家预设**：`cordis.patch.yml` 注册可选 Agent 预设 `llm-wiki-steward`（order 94），包含人格、指令、时间、文件、搜索、待办、Web 与压缩；只在新会话中手动选择，不自动创建会话，不触碰 dsh-master 总管。381 测试 |
 | **v0.1.5** | **使用反馈修复**：首页摘要改内存+磁盘缓存并后台刷新；默认模型选择跳过无模型 provider（修复 Agent 摄入/同步全批失败）；摄入锁定只盖输入框；新增临时忽略列表；图谱支持全部节点、布局缓存、四参数调节与节点拖动；审阅新增「生成 AI 解读」按钮。381 测试、16 基准门槛全绿 |

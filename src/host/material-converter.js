@@ -52,6 +52,7 @@ function pythonCandidates() {
 
 let docsPythonCache
 let basicPythonCache
+let fitzPythonCache
 
 async function probePython(candidate, expression) {
   try {
@@ -75,6 +76,17 @@ export async function findMaterialPython({ docs = true } = {}) {
   }
   if (docs) docsPythonCache = found
   else basicPythonCache = found
+  return found
+}
+
+/** 找到能 import PyMuPDF（fitz）的 Python：PDF 页面渲染必须有 fitz。 */
+export async function findPdfRenderPython() {
+  if (fitzPythonCache !== undefined) return fitzPythonCache
+  let found = null
+  for (const candidate of pythonCandidates()) {
+    if (await probePython(candidate, "u.find_spec('fitz')")) { found = candidate; break }
+  }
+  fitzPythonCache = found
   return found
 }
 
@@ -134,7 +146,7 @@ export async function renderMaterialPages(vaultRoot, materialRel, { pages = '', 
   if (!/\.pdf$/i.test(rel)) throw new Error(`只有 PDF 支持页面渲染：${rel}`)
   const abs = path.resolve(vaultRoot, ...rel.split('/'))
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
-  const python = await findMaterialPython({ docs: false }) || await findMaterialPython({ docs: true })
+  const python = await findPdfRenderPython()
   if (!python) throw new Error('未找到可用的 Python 环境（需要 PyMuPDF/fitz 渲染 PDF 页面）')
   const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json', '--render-pages', '--dpi', String(dpi), '--max-pages', String(maxPages)]
   if (pages) args.push('--pages', String(pages))
