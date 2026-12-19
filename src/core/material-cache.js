@@ -57,3 +57,16 @@ export function findMaterialCache(vaultRoot, materialRel) {
     hasImages: fs.existsSync(imagesDir),
   }
 }
+
+/** 将模型/子代理整理出的 Markdown 写入 temp 缓存（多模态兜底路径）。 */
+export function writeMaterialMarkdown(vaultRoot, materialRel, markdown) {
+  const rel = String(materialRel ?? '').replace(/\\/g, '/')
+  if (!isCacheableMaterial(rel)) throw new Error(`不是可转换材料：${rel}`)
+  const text = String(markdown ?? '')
+  if (!text.trim()) throw new Error('markdown 内容不能为空')
+  const dir = materialCacheDir(vaultRoot, rel)
+  fs.mkdirSync(dir, { recursive: true })
+  const mdAbs = path.join(dir, `${materialStem(rel)}.md`)
+  fs.writeFileSync(mdAbs, text.endsWith('\n') ? text : `${text}\n`, 'utf8')
+  return findMaterialCache(vaultRoot, rel)
+}

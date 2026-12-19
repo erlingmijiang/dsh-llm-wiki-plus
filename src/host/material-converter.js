@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { findMaterialCache, isCacheableMaterial } from '../core/material-cache.js'
+import { findMaterialCache, isCacheableMaterial, writeMaterialMarkdown } from '../core/material-cache.js'
 
 const SCRIPT = path.join(import.meta.dirname, '..', '..', 'scripts', 'prepare-material-cache.py')
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
@@ -67,7 +67,7 @@ export async function findMaterialPython({ docs = true } = {}) {
   if (docs && docsPythonCache !== undefined) return docsPythonCache
   if (!docs && basicPythonCache !== undefined) return basicPythonCache
   const expression = docs
-    ? "u.find_spec('fitz') or u.find_spec('markitdown')"
+    ? "u.find_spec('fitz') or u.find_spec('markitdown') or u.find_spec('opendataloader_pdf')"
     : 'True'
   let found = null
   for (const candidate of pythonCandidates()) {
@@ -82,14 +82,14 @@ export async function findMaterialPython({ docs = true } = {}) {
  * 把单个材料转换为 temp 缓存；已存在缓存默认直接复用。
  * @returns {Promise<{status:'cached'|'ok', mdRel:string, images:number, method:string|null, cache:object}>}
  */
-export async function convertMaterialToCache(vaultRoot, materialRel, { force = false, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+export async function convertMaterialToCache(vaultRoot, materialRel, { force = false, timeoutMs = DEFAULT_TIMEOUT_MS, engine = 'auto' } = {}) {
   const rel = String(materialRel ?? '').replace(/\\/g, '/')
   if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
   if (!isCacheableMaterial(rel)) throw new Error(`不是可转换材料：${rel}`)
   const abs = path.resolve(vaultRoot, ...rel.split('/'))
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
 
-  const existing = !force ? findMaterialCache(vaultRoot, rel) : null
+  const existing = !force && (engine === 'auto' || engine === '') ? findMaterialCache(vaultRoot, rel) : null
   if (existing) {
     return { status: 'cached', mdRel: existing.mdRel, images: 0, method: null, cache: existing }
   }
@@ -99,7 +99,7 @@ export async function convertMaterialToCache(vaultRoot, materialRel, { force = f
   if (!python) {
     throw new Error('未找到可用的 Python 文档转换环境：需要安装 markitdown 或 PyMuPDF（fitz）；扫描版 PDF 还需要 rapidocr_onnxruntime。可设置环境变量 DSH_WIKI_PYTHON 指向可用 Python。')
   }
-  const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json']
+  const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json', '--engine', engine || 'auto']
   if (force) args.push('--force')
   const { stdout, stderr } = await run(python, args, { timeoutMs })
   const resultLine = stdout.split(/\r?\n/).reverse().find((line) => line.startsWith('RESULT '))
@@ -122,4 +122,44 @@ export async function convertMaterialToCache(vaultRoot, materialRel, { force = f
     method: parsed.method ?? null,
     cache,
   }
+}
+
+/**
+ * 渲染 PDF 页面为 PNG（供多模态模型 / 子代理用 read_image 阅读）。
+ * @returns {Promise<{pages:string[], pagesRel:string[], count:number, totalPages:number, dir:string}>}
+ */
+export async function renderMaterialPages(vaultRoot, materialRel, { pages = '', dpi = 120, maxPages = 60, timeoutMs = 10 * 60 * 1000 } = {}) {
+  const rel = String(materialRel ?? '').replace(/\\/g, '/')
+  if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
+  if (!/\.pdf$/i.test(rel)) throw new Error(`只有 PDF 支持页面渲染：${rel}`)
+  const abs = path.resolve(vaultRoot, ...rel.split('/'))
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
+  const python = await findMaterialPython({ docs: false }) || await findMaterialPython({ docs: true })
+  if (!python) throw new Error('未找到可用的 Python 环境（需要 PyMuPDF/fitz 渲染 PDF 页面）')
+  const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json', '--render-pages', '--dpi', String(dpi), '--max-pages', String(maxPages)]
+  if (pages) args.push('--pages', String(pages))
+  const { stdout, stderr } = await run(python, args, { timeoutMs })
+  const resultLine = stdout.split(/\r?\n/).reverse().find((line) => line.startsWith('RESULT '))
+  if (!resultLine) throw new Error(`页面渲染脚本没有返回结果：${(stderr || stdout).trim().slice(-400) || '空输出'}`)
+  const parsed = JSON.parse(resultLine.slice('RESULT '.length))
+  if (parsed?.status === 'failed' || parsed?.status === 'error') throw new Error(parsed.error || '页面渲染失败')
+  const list = Array.isArray(parsed.pages) ? parsed.pages : []
+  return {
+    pages: list,
+    pagesRel: list.map((item) => path.relative(vaultRoot, item).replace(/\\/g, '/')),
+    count: list.length,
+    totalPages: parsed.totalPages ?? list.length,
+    dir: parsed.dir ?? '',
+  }
+}
+
+/** 把多模态模型/子代理整理出的 Markdown 写入 temp 缓存，供后续摄入复用。 */
+export function saveMaterialMarkdown(vaultRoot, materialRel, markdown) {
+  const rel = String(materialRel ?? '').replace(/\\/g, '/')
+  if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
+  const abs = path.resolve(vaultRoot, ...rel.split('/'))
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
+  const cache = writeMaterialMarkdown(vaultRoot, rel, markdown)
+  if (!cache) throw new Error(`写入后没有找到缓存 markdown：${rel}`)
+  return cache
 }

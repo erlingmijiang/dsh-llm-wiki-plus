@@ -354,7 +354,7 @@
                   }, [
                     h('input', { key: 'c', type: 'checkbox', checked: checked, onChange: function () { toggle(s.path) } }),
                     h('span', { key: 'p', style: { flex: 1, fontSize: 12.5, wordBreak: 'break-all' } }, s.path.replace(/^raw\/sources\//, '')),
-                    badge(s.origin === 'notes' ? (s.class === 'literature' ? '文献' : s.class === 'reflection' ? '感悟' : '笔记') : s.legacy ? '旧源' : '材料', s.origin === 'notes' ? '#7c3aed' : '#4a90d9'),
+                    badge(s.origin === 'notes' ? (s.class === 'literature' ? '文献' : s.class === 'reflection' ? '感悟' : s.class === 'note' ? '笔记' : (s.class || '笔记')) : s.legacy ? '旧源' : '材料', s.origin === 'notes' ? '#7c3aed' : '#4a90d9'),
                     h('span', { key: 's', style: { fontSize: 11, color: MUTED } }, (s.size / 1024).toFixed(1) + 'K'),
                   ])
                 })
@@ -1103,12 +1103,15 @@
           data ? h('div', { key: 'panels', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 12 } }, [
             h('div', { key: 'classes', style: card() }, [
               h('strong', { key: 't' }, '笔记分类'),
-              h('p', { key: 'p', style: { color: MUTED, fontSize: 12.5 } }, '只看第一层文件夹前缀；根目录文件视为草稿。'),
+              h('p', { key: 'p', style: { color: MUTED, fontSize: 12.5 } }, '规则作用于整个 notes/（含子目录），支持通配忽略与自定义类别；根目录文件视为草稿。'),
               h('div', { key: 'chips', style: { display: 'flex', flexWrap: 'wrap', gap: 7 } }, [
                 badge('主笔记 ' + (counts.note || 0), '#4a90d9'),
                 badge('文献 ' + (counts.literature || 0), '#059669'),
                 badge('感悟 ' + (counts.reflection || 0), '#d97706'),
                 badge('排除 ' + (counts.excluded || 0), '#94a3b8'),
+                ...Object.keys(counts).filter(function (key) { return !['total', 'files', 'rootFiles', 'unmatched', 'warnings', 'skipped', 'note', 'literature', 'reflection', 'technical', 'excluded'].includes(key) }).map(function (key) {
+                  return badge(key + ' ' + (counts[key] || 0), '#7c3aed')
+                }),
               ]),
               data.notes.rootFiles.length ? h('div', { key: 'root', style: { marginTop: 12, color: '#b54708', fontSize: 12.5 } }, data.notes.rootFiles.length + ' 个根目录文件未归档，不会入库') : null,
               data.notes.unmatched.length ? h('div', { key: 'unmatched', style: { marginTop: 7, color: '#b54708', fontSize: 12.5 } }, data.notes.unmatched.length + ' 个目录未分类，已保守排除') : null,

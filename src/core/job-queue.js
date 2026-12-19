@@ -153,6 +153,7 @@ export class IngestJobQueue {
       sessionId: options.sessionId ?? null,
       provider: options.provider ?? null,
       model: options.model ?? null,
+      materialEngine: options.materialEngine ?? 'auto',
       total: unique.length,
       done: 0,
       failed: 0,
@@ -160,6 +161,7 @@ export class IngestJobQueue {
       items: unique.map((source) => ({
         source: source.source,
         kind: source.kind,
+        materialEngine: source.materialEngine ?? options.materialEngine ?? 'auto',
         materialMd: null,
         status: 'queued',
         percent: 0,
@@ -214,7 +216,7 @@ export class IngestJobQueue {
             if (!this.convertMaterial) throw new Error('未配置材料转换器')
             item.phase = '转换材料'
             this.save(job)
-            const converted = await this.convertMaterial(item.source)
+            const converted = await this.convertMaterial(item.source, { engine: item.materialEngine ?? job.materialEngine ?? 'auto' })
             item.materialMd = converted.mdRel
             isNote = String(item.materialMd ?? '').startsWith('notes/')
             item.phase = '材料已转换，准备摄入'
@@ -388,7 +390,7 @@ export class IngestJobQueue {
     if (!job) throw new Error('任务不存在')
     const sources = job.items.filter((i) => i.status === 'failed').map((i) => ({ source: i.source, kind: i.kind ?? 'source' }))
     if (!sources.length) throw new Error('这个任务没有失败项')
-    return this.start(sources, { sessionId: job.sessionId, provider: job.provider, model: job.model })
+    return this.start(sources, { sessionId: job.sessionId, provider: job.provider, model: job.model, materialEngine: job.materialEngine ?? 'auto' })
   }
 
   /** 续跑中断/取消/部分失败的批次：未完成项重新排队，已完成项不动。 */

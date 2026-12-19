@@ -295,13 +295,14 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
   <section class="view" id="view-notes">
     <div class="section card">
       <h2>目录读取规则</h2>
-      <p class="sub">只作用于 notes/ 第一层目录，不读笔记正文。支持 <code>*</code> 与 <code>?</code>；每条规则可覆盖类别、权威度和复验天数。未命中走默认类别。</p>
-      <div class="toolbar"><label class="research-field" for="notes-rules-default"><span>未命中默认</span><select class="select" id="notes-rules-default"><option value="note">note（普通笔记）</option><option value="exclude">exclude（不读取）</option></select></label><label class="research-field" for="notes-rules-model"><span>Agent 草案模型</span><select class="select" id="notes-rules-model" style="min-width:220px"></select></label><button class="btn" id="notes-rules-agent">Agent 建议</button><button class="btn" id="notes-rules-preview">预览匹配</button></div>
-      <div class="table-wrap"><table><thead><tr><th>目录通配符</th><th>类别</th><th>权威度</th><th>复验天数</th><th></th></tr></thead><tbody id="notes-rules-rows"></tbody></table></div>
+      <p class="sub">作用于 notes/ 整个目录（含子目录），不读笔记正文。支持 <code>*</code>、<code>?</code> 与 <code>**</code>：不含 <code>/</code> 的规则匹配顶层目录名，也匹配任意目录下的同名文件（如 <code>【*</code>、<code>*.json</code>、<code>*.py</code>）；含 <code>/</code> 的路径规则匹配相对 notes/ 的路径（如 <code>**/*.json</code>、<code>docs/**</code>）。同一路径多条命中时后写规则优先；未命中走默认类别；类别可手动输入自定义名称。</p>
+      <div class="toolbar"><label class="research-field" for="notes-rules-default"><span>未命中默认</span><input class="input" id="notes-rules-default" list="notes-rule-class-options" placeholder="note 或自定义" style="width:170px"></label><label class="research-field" for="notes-rules-model"><span>Agent 草案模型</span><select class="select" id="notes-rules-model" style="min-width:220px"></select></label><button class="btn" id="notes-rules-agent">Agent 建议</button><button class="btn" id="notes-rules-preview">预览匹配</button></div>
+      <datalist id="notes-rule-class-options"></datalist>
+      <div class="table-wrap"><table><thead><tr><th>目录 / 文件通配符</th><th>类别（可自定义）</th><th>权威度</th><th>复验天数</th><th></th></tr></thead><tbody id="notes-rules-rows"></tbody></table></div>
       <div class="settings-actions"><button class="btn" id="notes-rules-add">＋ 添加规则</button><button class="btn primary" id="notes-rules-save">保存目录规则</button><span class="muted" id="notes-rules-status"></span></div>
       <div id="notes-rules-result"></div>
     </div>
-    <div class="toolbar"><input class="input" id="note-query" placeholder="搜索目录或分类…"><select class="select" id="note-filter"><option value="all">全部类别</option><option value="note">主笔记</option><option value="literature">第三方文献</option><option value="reflection">个人感悟</option><option value="excluded">已排除</option><option value="technical">技术目录</option></select></div>
+    <div class="toolbar"><input class="input" id="note-query" placeholder="搜索目录或分类…"><select class="select" id="note-filter"><option value="all">全部类别</option></select></div>
     <div id="notes-warnings"></div><div id="notes-table"></div>
   </section>
   <section class="view" id="view-health">
@@ -626,24 +627,55 @@ $('note-filter').addEventListener('change',e=>{state.filter=e.target.value;rende
 function stat(label,value,hint){const c=node('div','card stat');c.append(node('div','label',label),node('div','value',value??0),node('div','hint',hint||''));return c}
 function notice(text,kind=''){return node('div','notice '+kind,text)}
 function renderStats(){const d=state.data,h=d.health||{},n=d.notes||{};const box=clear($('stats'));box.append(stat('有效笔记',n.index?.total??n.counts?.indexed??0,'已登记 note_id'),stat('实体',h.entities??0,'知识图谱中的对象'),stat('断言',h.claims??0,'当前与历史均保留'),stat('待复验',d.sync?.claimStale??0,'陈旧不等于被删除'))}
-function renderHome(){const d=state.data,box=clear($('home-notices'));const notices=[];if(d.legacy)notices.push(['当前库还没有 notes/。这是旧版兼容模式，可以从 DSH 概览初始化四层目录。','info']);if(d.notes?.rootFiles?.length)notices.push([`根目录有 ${d.notes.rootFiles.length} 个未归档文件，按规则不会入库。`,'']);if(d.notes?.unmatched?.length)notices.push([`发现 ${d.notes.unmatched.length} 个未分类目录，已保守排除。`,'']);if(d.sync?.noteDirty)notices.push([`${d.sync.noteDirty} 篇笔记有改动待同步。`,'']);if(d.sync?.conflicts)notices.push([`${d.sync.conflicts} 个同步冲突需要裁决。`,'']);if(!notices.length)notices.push(['目前没有发现需要处理的分类或同步问题。','info']);for(const [t,k] of notices)box.append(notice(t,k));const classes=clear($('home-classes'));const counts=d.notes?.counts||{};for(const key of ['note','literature','reflection','excluded','technical']){const b=node('span','badge '+key,`${className(key)} ${counts[key]||0}`);b.style.margin='0 8px 8px 0';classes.append(b)}if(!d.notes?.present)classes.append(node('span','muted','尚未扫描笔记区'))}
+function renderHome(){const d=state.data,box=clear($('home-notices'));const notices=[];if(d.legacy)notices.push(['当前库还没有 notes/。这是旧版兼容模式，可以从 DSH 概览初始化四层目录。','info']);if(d.notes?.rootFiles?.length)notices.push([`根目录有 ${d.notes.rootFiles.length} 个未归档文件，按规则不会入库。`,'']);if(d.notes?.unmatched?.length)notices.push([`发现 ${d.notes.unmatched.length} 个未分类目录，已保守排除。`,'']);if(d.sync?.noteDirty)notices.push([`${d.sync.noteDirty} 篇笔记有改动待同步。`,'']);if(d.sync?.conflicts)notices.push([`${d.sync.conflicts} 个同步冲突需要裁决。`,'']);if(!notices.length)notices.push(['目前没有发现需要处理的分类或同步问题。','info']);for(const [t,k] of notices)box.append(notice(t,k));const classes=clear($('home-classes'));const counts=d.notes?.counts||{};const keys=['note','literature','reflection','technical','excluded'];for(const key of Object.keys(counts)){if(!['total','files','rootFiles','unmatched','warnings','skipped'].includes(key)&&!keys.includes(key))keys.push(key)}for(const key of keys){const b=node('span','badge '+key,`${className(key)} ${counts[key]||0}`);b.style.margin='0 8px 8px 0';classes.append(b)}if(!d.notes?.present)classes.append(node('span','muted','尚未扫描笔记区'))}
 function className(k){return {note:'主笔记',literature:'第三方文献',reflection:'个人感悟',excluded:'已排除',technical:'技术目录'}[k]||k}
 function fileCount(entry){return entry.fileCount??entry.files?.length??entry.noteCount??0}
-const NOTES_RULE_CLASSES = [['note','主笔记'],['literature','第三方文献'],['reflection','个人感悟'],['technical','技术目录'],['excluded','已排除']]
+function renderNotesRuleClassOptions(policy = state.notesRules?.policy || {}) {
+  const names = new Set(['note', 'literature', 'reflection', 'technical', 'excluded'])
+  for (const key of Object.keys(policy?.classes || {})) names.add(key)
+  for (const rule of policy?.rules || []) if (rule?.class) names.add(String(rule.class).trim())
+  for (const input of $('notes-rules-rows').querySelectorAll('[data-field="class"]')) if (input.value.trim()) names.add(input.value.trim())
+  const fallback = String($('notes-rules-default')?.value || '').trim()
+  if (fallback) names.add(fallback)
+  const list = clear($('notes-rule-class-options'))
+  for (const name of [...names].filter(Boolean).sort()) {
+    const option = node('option')
+    option.value = name
+    list.append(option)
+  }
+}
+function renderNoteFilterOptions(policy = state.notesRules?.policy || {}) {
+  const select = $('note-filter')
+  if (!select) return
+  const names = new Set(['note', 'literature', 'reflection', 'technical', 'excluded'])
+  for (const key of Object.keys(policy?.classes || {})) names.add(key)
+  for (const rule of policy?.rules || []) if (rule?.class) names.add(String(rule.class).trim())
+  for (const entry of state.data?.notes?.entries || []) if (entry?.class) names.add(String(entry.class))
+  const current = state.filter || select.value || 'all'
+  clear(select)
+  const all = node('option', '', '全部类别')
+  all.value = 'all'
+  select.append(all)
+  for (const name of [...names].filter(Boolean).sort()) {
+    const option = node('option', '', className(name))
+    option.value = name
+    select.append(option)
+  }
+  select.value = [...select.options].some((option) => option.value === current) ? current : 'all'
+  state.filter = select.value
+}
 function notesRuleRow(rule = {}) {
   const row = node('tr')
   const match = node('input', 'input')
   match.dataset.field = 'match'
   match.value = rule.match || ''
-  match.placeholder = '例如 项目-*'
+  match.placeholder = '例如 项目-* 或 **/*.json'
   match.style.minWidth = '180px'
-  const cls = node('select', 'select')
+  const cls = node('input', 'input')
   cls.dataset.field = 'class'
-  for (const [value, label] of NOTES_RULE_CLASSES) {
-    const option = node('option', '', label)
-    option.value = value
-    cls.append(option)
-  }
+  cls.setAttribute('list', 'notes-rule-class-options')
+  cls.placeholder = '类别（可自定义）'
+  cls.style.minWidth = '150px'
   cls.value = rule.class || 'note'
   const authority = node('input', 'input')
   authority.dataset.field = 'authority'
@@ -679,6 +711,7 @@ function renderNotesRuleRows(rules = []) {
   const body = clear($('notes-rules-rows'))
   for (const rule of rules) body.append(notesRuleRow(rule))
   if (!rules.length) body.append(notesRuleRow())
+  renderNotesRuleClassOptions({ ...(state.notesRules?.policy || {}), rules })
 }
 function notesRulesModel() {
   const value = $('notes-rules-model').value || ''
@@ -688,20 +721,29 @@ function notesRulesModel() {
 }
 function collectNotesRulesPolicy() {
   const rules = []
+  const classes = { ...(state.notesRules.policy?.classes || {}) }
   for (const row of $('notes-rules-rows').querySelectorAll('tr')) {
     const match = String(row.querySelector('[data-field="match"]')?.value || '').trim()
     if (!match) continue
-    const rule = { match, class: row.querySelector('[data-field="class"]')?.value || 'note' }
+    const rule = { match, class: String(row.querySelector('[data-field="class"]')?.value || 'note').trim() || 'note' }
+    if (!classes[rule.class] && !['excluded', 'technical'].includes(rule.class)) {
+      classes[rule.class] = { authority: 1, freshnessDays: 180, modality: 'fact', conflict: 'normal' }
+    }
     const authority = Number(row.querySelector('[data-field="authority"]')?.value)
     const freshness = Number(row.querySelector('[data-field="freshnessDays"]')?.value)
     if (Number.isFinite(authority) && authority >= 0 && String(row.querySelector('[data-field="authority"]')?.value || '').trim() !== '') rule.authority = authority
     if (Number.isFinite(freshness) && freshness >= 0 && String(row.querySelector('[data-field="freshnessDays"]')?.value || '').trim() !== '') rule.freshnessDays = Math.round(freshness)
     rules.push(rule)
   }
+  const defaultClass = String($('notes-rules-default').value || 'exclude').trim() || 'exclude'
+  if (!classes[defaultClass] && !['excluded', 'technical'].includes(defaultClass)) {
+    classes[defaultClass] = { authority: 1, freshnessDays: 180, modality: 'fact', conflict: 'normal' }
+  }
   return {
     ...(state.notesRules.policy || {}),
-    default: $('notes-rules-default').value === 'exclude' ? 'exclude' : 'note',
+    default: defaultClass,
     warnOnUnmatched: true,
+    classes,
     rules,
   }
 }
@@ -711,7 +753,10 @@ function renderNotesRulesPreview(result) {
   if (!classification) return
   const counts = classification.counts || {}
   const summary = node('div', 'settings-current')
-  summary.textContent = `匹配 ${counts.files ?? 0} 个文件 · ${counts.note ?? 0} 个笔记目录 · ${counts.excluded ?? 0} 个排除目录 · ${counts.warnings ?? 0} 个警告`
+  const scannedFiles = classification.files || []
+  const noteFiles = scannedFiles.filter((file) => file.note).length
+  const ignoredFiles = scannedFiles.filter((file) => file.class === 'excluded').length
+  summary.textContent = `扫描 ${scannedFiles.length || counts.files || 0} 个文件（笔记 ${noteFiles}，按规则排除 ${ignoredFiles}）· 顶层目录 ${(classification.entries || []).length} 个 · 警告 ${counts.warnings ?? 0} 个`
   box.append(summary)
   const list = node('div', 'kh-list')
   for (const entry of classification.entries || []) {
@@ -721,6 +766,13 @@ function renderNotesRulesPreview(result) {
     list.append(item)
   }
   if (!(classification.entries || []).length) list.append(node('div', 'empty', '没有匹配目录'))
+  const ignored = scannedFiles.filter((file) => file.class === 'excluded').slice(0, 40)
+  if (ignored.length) {
+    const ignoredBox = node('div', 'kh-item')
+    ignoredBox.append(node('div', 't', `按规则排除的文件（前 ${ignored.length} 个）`))
+    ignoredBox.append(node('div', 'w', ignored.map((file) => `${file.path} · ${file.reason || '规则排除'}`).join('\n')))
+    list.append(ignoredBox)
+  }
   box.append(list)
 }
 async function loadNotesRules() {
@@ -731,8 +783,9 @@ async function loadNotesRules() {
     if (!profileBody.ok) throw new Error(profileBody.error || '读取目录规则失败')
     const policy = profileBody.result.notesPolicy || { default: 'note', rules: [] }
     state.notesRules.policy = policy
-    $('notes-rules-default').value = policy.default === 'exclude' ? 'exclude' : 'note'
+    $('notes-rules-default').value = String(policy.default || 'note')
     renderNotesRuleRows(policy.rules || [])
+    renderNoteFilterOptions(policy)
     const models = modelsBody.ok ? modelsBody.result?.models || [] : []
     if (!$('notes-rules-model').options.length) {
       for (const model of models) {
@@ -764,8 +817,9 @@ async function agentNotesRules() {
     const body = await dshApi('notesRulesDraft', { policy, ...notesRulesModel() })
     if (!body.ok) throw new Error(body.error || '生成失败')
     state.notesRules.policy = body.result.policy
-    $('notes-rules-default').value = body.result.policy.default === 'exclude' ? 'exclude' : 'note'
+    $('notes-rules-default').value = String(body.result.policy.default || 'note')
     renderNotesRuleRows(body.result.policy.rules)
+    renderNoteFilterOptions(body.result.policy)
     await previewNotesRules()
     $('notes-rules-status').textContent = `草案已生成，未保存。${body.result.explanation || ''}`
   } catch (e) { $('notes-rules-status').textContent = 'Agent 草案失败：' + e.message }
@@ -784,7 +838,7 @@ async function saveNotesRules() {
   } catch (e) { $('notes-rules-status').textContent = '保存失败：' + e.message }
   finally { state.notesRules.saving = false }
 }
-function renderNotes(){if(!state.data)return;const entries=state.data.notes?.entries||[];const filtered=entries.filter(e=>(state.filter==='all'||e.class===state.filter)&&(!state.query||String(e.path).toLowerCase().includes(state.query)||className(e.class).includes(state.query)));const box=clear($('notes-table'));if(!filtered.length){box.append(node('div','empty','没有符合条件的目录'));return}const wrap=node('div','table-wrap'),table=node('table'),thead=node('thead'),hr=node('tr');for(const t of ['目录','类别','笔记/文件','状态','规则说明'])hr.append(node('th','',t));thead.append(hr);table.append(thead);const tb=node('tbody');for(const e of filtered){const tr=node('tr');tr.append(node('td','',e.path));const td=node('td');td.append(node('span','badge '+e.class,className(e.class)));tr.append(td,node('td','',fileCount(e)),node('td','',e.staging?'待归档':e.optional?'可选存在':e.class==='excluded'?'不入库':'已识别'),node('td','',e.reason||'继承第一层目录规则'));tb.append(tr)}table.append(tb);wrap.append(table);box.append(wrap)}
+function renderNotes(){if(!state.data)return;renderNoteFilterOptions();const entries=state.data.notes?.entries||[];const filtered=entries.filter(e=>(state.filter==='all'||e.class===state.filter)&&(!state.query||String(e.path).toLowerCase().includes(state.query)||className(e.class).includes(state.query)));const box=clear($('notes-table'));if(!filtered.length){box.append(node('div','empty','没有符合条件的目录'));return}const wrap=node('div','table-wrap'),table=node('table'),thead=node('thead'),hr=node('tr');for(const t of ['目录','类别','笔记/文件','状态','规则说明'])hr.append(node('th','',t));thead.append(hr);table.append(thead);const tb=node('tbody');for(const e of filtered){const tr=node('tr');tr.append(node('td','',e.path));const td=node('td');td.append(node('span','badge '+e.class,className(e.class)));tr.append(td,node('td','',fileCount(e)),node('td','',e.staging?'待归档':e.optional?'可选存在':e.class==='excluded'?'不入库':'已识别'),node('td','',e.reason||'按目录规则继承'));tb.append(tr)}table.append(tb);wrap.append(table);box.append(wrap)}
 function renderWarnings(){const box=clear($('notes-warnings'));for(const w of state.data.notes?.warnings||[])box.append(notice(typeof w==='string'?w:w.message||w.path));for(const p of state.data.notes?.rootFiles||[])box.append(notice(`未归档：${typeof p==='string'?p:p.path||p.name}`,'info'))}
 function renderHealth(){
   const box=clear($('health-list'))

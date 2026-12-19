@@ -73,6 +73,14 @@ export function listIntakeCandidates(vaultRoot) {
       legacy: false,
     }
     if (file.note === true) candidates.push({ ...base, eligible: true })
+    // 被忽略规则排除的文件绝不进入摄入候选或待转换清单。
+    else if (file.class === 'excluded') {
+      continue
+    }
+    // temp/<原始材料>/ 下的 pages/images 等是缓存内部产物，不作为独立材料催转换。
+    else if (relative.includes('/temp/')) {
+      continue
+    }
     // 笔记引用的本地图片会随笔记一起发送（多模态模型），不再单独列为「需要先转换」。
     else if (file.class !== 'technical' && !referencedNoteImages.has(relative)) {
       // 已有 temp/<原文件名>/ 转换缓存 → 缓存 markdown 会作为笔记候选出现，原文件不再要求重复转换。

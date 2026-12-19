@@ -7,7 +7,7 @@ import path from 'node:path'
 import { openVault } from '../lib.js'
 import { listIntakeCandidates } from '../intake-candidates.js'
 import {
-  isCacheableMaterial, materialStem, materialCacheDir, findMaterialCache,
+  isCacheableMaterial, materialStem, materialCacheDir, findMaterialCache, writeMaterialMarkdown,
 } from '../material-cache.js'
 
 function tmp(tag) { return fs.mkdtempSync(path.join(os.tmpdir(), `wiki-${tag}-`)) }
@@ -53,4 +53,20 @@ test('material-cache：无缓存时原材料仍进入 needsProcessing', () => {
   const listed = listIntakeCandidates(vault)
   assert.ok(listed.needsProcessing.some((n) => n.path === 'notes/。lit/paper.pdf'))
   assert.equal(listed.counts.materialCached, 0)
+})
+
+test('material-cache：多模态兜底写入缓存后复用，pages/images 不进入待转换清单', () => {
+  const vault = tmp('material-vision')
+  openVault(vault, { autoInit: true })
+  const base = path.join(vault, 'notes', '。lit')
+  fs.mkdirSync(base, { recursive: true })
+  fs.writeFileSync(path.join(base, 'paper.pdf'), 'fake', 'utf8')
+  const cache = writeMaterialMarkdown(vault, 'notes/。lit/paper.pdf', '# 视觉整理\n\n页面正文\n')
+  assert.equal(cache.mdRel, 'notes/。lit/temp/paper.pdf/paper.md')
+  const pagesDir = path.join(base, 'temp', 'paper.pdf', 'pages')
+  fs.mkdirSync(pagesDir, { recursive: true })
+  fs.writeFileSync(path.join(pagesDir, 'page-001.png'), 'x', 'utf8')
+  const listed = listIntakeCandidates(vault)
+  assert.ok(listed.candidates.some((c) => c.path === 'notes/。lit/temp/paper.pdf/paper.md'))
+  assert.ok(!listed.needsProcessing.some((n) => n.path === 'notes/。lit/temp/paper.pdf/pages/page-001.png'))
 })

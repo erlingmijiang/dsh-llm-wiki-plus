@@ -68,8 +68,17 @@ export function normalizeNotesPolicy(input = {}) {
       if (Object.hasOwn(rule, 'optional')) normalized.optional = rule.optional === true
       return normalized
     }),
-    classes: Object.fromEntries(Object.entries({ ...fallback.classes, ...(source.classes ?? {}) })
-      .map(([key, value]) => [key, { ...value }])),
+    classes: (() => {
+      const merged = Object.fromEntries(Object.entries({ ...fallback.classes, ...(source.classes ?? {}) })
+        .map(([key, value]) => [key, { ...value }]))
+      // 自定义类别：只要规则/默认里用了新类别名，就补一份基础定义，保证通用场景可保存回读。
+      for (const key of [...rules.map((rule) => rule.class), source.default].filter(Boolean)) {
+        if (!merged[key] && !['excluded', 'technical', 'exclude'].includes(key)) {
+          merged[key] = { authority: 1, freshnessDays: 180, modality: 'fact', conflict: 'normal' }
+        }
+      }
+      return merged
+    })(),
   }
 }
 
@@ -139,9 +148,54 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** 仅匹配第一层目录名；支持 * / ?，末尾斜杠只用于表示目录。 */
+function normalizeRuleMatch(match) {
+  const raw = String(match ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
+  const withoutNotes = raw.replace(/^notes\//, '')
+  const dirOnly = /\/+$/.test(withoutNotes)
+  const pattern = withoutNotes.replace(/\/+$/, '')
+  return { pattern, dirOnly }
+}
+
+function pathGlobRegex(pattern) {
+  let expression = ''
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index]
+    if (char === '*') {
+      if (pattern[index + 1] === '*') {
+        index += 1
+        if (pattern[index + 1] === '/') {
+          index += 1
+          expression += '(?:.*/)?'
+        } else {
+          expression += '.*'
+        }
+      } else {
+        expression += '[^/]*'
+      }
+    } else if (char === '?') {
+      expression += '[^/]'
+    } else {
+      expression += escapeRegExp(char)
+    }
+  }
+  return new RegExp(`^${expression}$`, 'u')
+}
+
+/**
+ * 路径通配匹配（相对 notes/）：`*` 不跨目录、`**` 可跨目录、`?` 单字符。
+ * 旧的无斜杠规则（如 `【*`、`*.json`）仍由单名匹配处理；本函数用于含 `/` 的路径规则。
+ */
+export function matchesNotesPathGlob(relativePath, match) {
+  const { pattern } = normalizeRuleMatch(match)
+  if (!pattern || !pattern.includes('/')) return false
+  const target = String(relativePath ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  if (!target) return false
+  return pathGlobRegex(pattern).test(target)
+}
+
+/** 仅匹配单个目录/文件名；支持 * / ?，末尾斜杠只用于表示目录。 */
 export function matchesNotesRule(folderName, match) {
-  const pattern = String(match ?? '').replace(/\/+$/, '')
+  const { pattern } = normalizeRuleMatch(match)
   if (!pattern) return false
   let expression = ''
   for (let index = 0; index < pattern.length; index += 1) {
@@ -177,7 +231,8 @@ function resultFromRule(relativePath, rule) {
 
 /**
  * 对单个 vault 相对路径做纯分类，方便索引改名和 Host 预检。
- * 文件名绝不参与类别判断；内部隐藏段只触发安全排除。
+ * 顶层目录规则向后兼容；含 `/` 的路径规则与通配文件名规则可递归命中子目录/文件。
+ * 内部隐藏段只触发安全排除。
  */
 export function classifyNotesPath(notePath, policy = defaultNotesPolicy()) {
   const normalizedPolicy = normalizeNotesPolicy(policy)
@@ -189,7 +244,33 @@ export function classifyNotesPath(notePath, policy = defaultNotesPolicy()) {
   if (!parts.length) return { ...resultFromRule(relativePath, null), reason: 'empty-path' }
   if (parts.length === 1 && !directoryPath) return { ...resultFromRule(relativePath, null), reason: 'root-file', matched: false }
 
-  const rule = matchNotesRule(parts[0], normalizedPolicy)
+  let rule = normalizedPolicy.rules.find((candidate) => {
+    const { pattern } = normalizeRuleMatch(candidate.match)
+    if (!pattern || pattern.includes('/')) return false
+    return matchesNotesRule(parts[0], candidate.match)
+  }) ?? null
+
+  // 递归路径规则：含 `/` 的规则可匹配文件完整路径，或匹配任一祖先目录（含嵌套目录）。
+  // 无斜杠的文件规则（如 *.json / *.py）匹配任意目录下的文件名。
+  // 直接命中规则的优先级高于顶层目录继承；多个直接命中按声明顺序后者优先。
+  if (normalizedPolicy.rules.length) {
+    const ancestors = []
+    if (!directoryPath) {
+      for (let index = 1; index < parts.length; index += 1) ancestors.push(parts.slice(0, index).join('/'))
+    }
+    for (const candidate of normalizedPolicy.rules) {
+      const { pattern, dirOnly } = normalizeRuleMatch(candidate.match)
+      if (!pattern) continue
+      if (pattern.includes('/')) {
+        const targets = directoryPath ? [relativePath, ...ancestors] : [relativePath, ...ancestors]
+        const regex = pathGlobRegex(pattern)
+        if (targets.some((target) => regex.test(target))) rule = candidate
+      } else if (!directoryPath && !dirOnly && pattern.includes('.') && !pattern.startsWith('.')
+        && matchesNotesRule(parts[parts.length - 1], candidate.match)) {
+        rule = candidate
+      }
+    }
+  }
   const result = resultFromRule(relativePath, rule)
   if (!rule) result.class = normalizedPolicy.default === 'exclude' ? 'excluded' : String(normalizedPolicy.default)
 
@@ -279,24 +360,33 @@ export function classifyNotesTree(notesRoot, policy = defaultNotesPolicy()) {
         continue
       }
       if (item.isDirectory()) {
-        walkFiles(absolutePath, relativePath, inherited, topFiles)
+        const nested = classifyNotesPath(`${relativePath}/`, normalizedPolicy)
+        if (nested.class === 'excluded') {
+          skipped.push({
+            path: relativePath,
+            class: 'excluded',
+            staging: false,
+            optional: false,
+            reason: nested.reason ?? 'excluded-rule',
+            files: [],
+          })
+          continue
+        }
+        walkFiles(absolutePath, relativePath, nested, topFiles)
         continue
       }
       if (!item.isFile()) continue
       const extension = path.extname(item.name).toLowerCase()
       const markdown = extension === '.md'
+      const classified = classifyNotesPath(relativePath, normalizedPolicy)
       const file = {
+        ...classified,
         path: relativePath,
-        class: inherited.class,
-        authority: inherited.authority,
-        freshnessDays: inherited.freshnessDays,
-        staging: inherited.staging,
-        optional: inherited.optional,
-        reason: 'inherited',
         type: 'file',
         extension,
         markdown,
-        note: markdown && ['note', 'literature', 'reflection'].includes(inherited.class),
+        // 自定义类别默认都按可摄入笔记处理；只有 excluded 与 technical 是特殊语义。
+        note: markdown && !['excluded', 'technical'].includes(classified.class),
       }
       topFiles.push(file)
       files.push(file)

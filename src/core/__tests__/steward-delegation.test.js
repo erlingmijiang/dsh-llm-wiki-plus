@@ -13,6 +13,8 @@ test('LLM Wiki 管家预设：具备 subagent / Agent Teams 委托工具', () =>
     'toolName: subagent_fork',
     '@deepseek-ai/dsh-tool-workflow',
     '@deepseek-ai/dsh-tool-ask-user',
+    'leader',
+    'worker',
   ]) {
     assert.ok(yml.includes(marker), `预设缺少委托能力：${marker}`)
   }
@@ -24,9 +26,32 @@ test('系统提示词：引导 Agent 直接用 wiki_* 工具与子代理，不�
     '不要通过 terminal/curl 操作 Studio 网页接口',
     'wiki_ingest_batch',
     'wiki_jobs',
+    'wiki_material',
     'subagent / Agent Teams',
     '自动把可转换材料生成 temp 缓存',
+    '你是 leader',
+    'render_pages',
+    'read_image',
+    'notes 目录规则已递归生效',
   ]) {
     assert.ok(source.includes(marker), `系统提示词缺少工作流规则：${marker}`)
+  }
+})
+
+test('Studio 目录读取规则：支持递归通配忽略与自定义类别输入', () => {
+  const html = fs.readFileSync(path.join(root, 'src', 'host', 'studio-page.html'), 'utf8')
+  for (const marker of [
+    'notes-rule-class-options',
+    '类别（可自定义）',
+    'notes-rules-default',
+    '**/*.json',
+    '*.py',
+    '后写规则优先',
+  ]) {
+    assert.ok(html.includes(marker), `目录规则 UI 缺少：${marker}`)
+  }
+  const index = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+  for (const marker of ['任意目录下同名文件', '可自定义任意类别名']) {
+    assert.ok(index.includes(marker), `目录规则 Agent 草案提示缺少：${marker}`)
   }
 })

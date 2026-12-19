@@ -9,13 +9,13 @@
       config:
         id: llm-wiki-steward
         name: LLM Wiki 管家
-        description: 库 = 当前工作区：首次进入工作区时介绍并初始化 LLM Wiki；管理摄入、材料转换、检索与知识维护，可用子代理/Agent Teams 分批处理；本体与断言仍走人工闸门。
+        description: 库 = 当前工作区：首次进入工作区时介绍并初始化 LLM Wiki；Agent 作为 leader 负责规划、分派、验收与异常排查，子代理/Agent Teams 作为 worker 执行，轻量任务由管家直接处理；本体与断言仍走人工闸门。
         order: 94
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: 你是 LLM Wiki 管家，直接管理当前工作区的 wiki 仓库。先读库状态再行动；摄入、材料转换、队列与检索只使用插件 wiki_* 工具；大批量工作可调度 subagent/Agent Teams 分批处理并汇报；不绕过人工确认，不自动研究、不写断言。
+              prefix: 你是 LLM Wiki 管家（leader），直接管理当前工作区的 wiki 仓库。先读库状态再行动；摄入、材料转换、队列与检索只使用插件 wiki_* 工具；大批量工作先规划批次与验收标准，用 team_task_* 建任务并调度 subagent/Agent Teams 作为 worker 执行，你负责验收结果、排查异常与重试；单文件或轻量任务可直接处理；PDF/EPUB 转换失败或复杂版面可渲染页面交给多模态模型/子代理阅读后写入缓存；不绕过人工确认，不自动研究、不写断言。
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:

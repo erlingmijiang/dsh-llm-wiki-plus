@@ -36,6 +36,14 @@
 - 用 `wiki_jobs action=wait` / `get` 跟进进度；`summary.groups` 每 10 个一组汇总，适合逐组汇报。
 - 文件很多时用预设内置的 `subagent` / `subagent_fork` 与 Agent Teams：每个子代理负责约 10 个文件或一个子目录，调用 `wiki_ingest_batch` 后用 `wiki_jobs wait` 跟到结束；共享任务写 `team_task_*`，最后由管家汇总各组结果与失败项。
 
+## Leader / Worker 与多模态材料链（v0.1.20）
+
+- 管家是 leader：先 `dryRun` 盘点与规划，写验收标准，用 `team_task_*` 建共享任务与依赖；再派 `subagent` / Agent Teams（worker）执行；管家负责核对 `wiki_jobs` 计数、验收结果、排查失败项并 retry/resume 或重派。单文件/轻量任务由管家直接做。
+- 作为 worker 的子代理只执行分配批次（约 10 个文件或一个子目录），用 `wiki_ingest_batch` + `wiki_jobs wait`，返回完成数/失败数/异常/证据；不重复规划，不无限再分派。
+- PDF/EPUB 不限制单一手段：自动转换顺序为 `opendataloader-pdf`（已安装时）→ markitdown → PyMuPDF → RapidOCR；失败时可用 `wiki_material action=render_pages` 把 PDF 页面渲染成 PNG，自己或用多模态子代理 `read_image` 阅读，再用 `action=save_markdown` 写入 temp 缓存后重试摄入；EPUB 支持 ziphtml 兜底和图片提取。
+- 目录规则（Studio【笔记与分类】）作用于整个 `notes/` 并递归子目录：`*`/`?`/`**`；不含 `/` 的规则匹配顶层目录名或任意目录下同名文件（如 `*.json`、`*.py` 忽略），含 `/` 的规则匹配相对 notes/ 路径（如 `**/*.json`、`docs/**`）；同一路径后写规则优先；类别可手动输入自定义名称。
+- 摄入候选、批量规划、笔记索引与 Agent 系统提示均同步遵循递归排除规则与自定义类别。
+
 ## 预设骨架（已注册）
 
 ```yaml
