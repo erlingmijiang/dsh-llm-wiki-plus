@@ -3113,7 +3113,7 @@ function renderSettings(){
   panel.append(settingCard('同时进行的摄入数','默认 1，最多 3；单文件与批量队列共享额度。',selectField('set-concurrency',[{value:1,label:'1（推荐）'},{value:2,label:'2'},{value:3,label:'3'}],saved.maxIngestConcurrency)))
   const ingestModelValue=saved.ingestModel?saved.ingestModel.provider+'::'+saved.ingestModel.model:''
   const ingestModelOptions=[{value:'',label:'DSH 默认（第一个可用 provider）'}].concat((state.settings.models||[]).map(m=>({value:m.provider+'::'+m.model,label:(m.providerName||m.provider)+' / '+(m.name||m.model)})))
-  panel.append(settingCard('摄入默认模型','单次摄入未显式指定模型时使用；Agent 显式传参仍优先。建议设为当前会话同款模型；多供应商并行时按批显式传不同模型。',selectField('set-ingest-model',ingestModelOptions,ingestModelValue)))
+  panel.append(settingCard('摄入备用默认模型','有会话时自动跟随会话实时模型，无需设置；本字段仅在无会话上下文（如 Studio 手动摄入）且未显式选模型时生效。单次显式传参最优先；多供应商并行时按批显式传不同模型。',selectField('set-ingest-model',ingestModelOptions,ingestModelValue)))
   panel.append(settingCard('审阅页每页条数','1–100 条，避免待办一次铺得过长。',numberField('set-review-limit',saved.reviewLimit,1,100)))
   panel.append(settingCard('检索结果打开方式','控制 DSH 快速检索中点击结果后的行为。',selectField('set-open-mode',[{value:'preview',label:'右侧预览'},{value:'external',label:'系统默认应用'},{value:'none',label:'不打开'}],saved.searchOpenMode)))
   panel.append(settingCard('图谱节点上限','50–3000；大库适当降低可提高流畅度。',numberField('set-graph-max',saved.graphMaxNodes,50,3000)))

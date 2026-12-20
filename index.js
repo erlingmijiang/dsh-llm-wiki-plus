@@ -13,6 +13,7 @@ import { generateReviewInsight, readReviewInsight } from './src/core/review-insi
 import { makeIngestLlm, listAvailableModels, makeChatLlm, parseClaimsFromText } from './src/host/llm-adapter.js'
 import { alignWithLangExtract } from './src/host/langextract-adapter.js'
 import { IngestJobQueue, ingestSlot, ingestSlots, resetIngestSlots, summarizeJob, waitForJob } from './src/core/job-queue.js'
+import { resolveIngestModel } from './src/core/model-resolution.js'
 import { removeVaultEntry } from './src/core/vault-list.js'
 import { planIntake, applyIntake, DEFAULT_MAX_FILES } from './src/core/source-intake.js'
 import { lintVault } from './src/core/lint.js'
@@ -189,16 +190,23 @@ function readSettings() {
   return normalizeSettings({ ...DEFAULT_SETTINGS, ...cur }).settings
 }
 
-/** 摄入默认模型（v0.1.25）：设置里的 ingestModel；null 时回落 DSH 默认。
- *  单次调用显式传参仍然优先（pickModel）。Agent 约定把它设为当前会话同款模型。 */
-function defaultModelFor() {
-  return readSettings().ingestModel ?? null
+/** 会话实时模型（v0.1.26）：exec.agent 即 agent loop，.model.current() 返回
+ *  会话当前使用的选择（pending ?? lastUsed）；宿主差异取不到时静默返回 null。 */
+function sessionModelOf() {
+  try {
+    const sel = currentExec()?.agent?.model?.current?.()
+    return sel?.provider && sel?.model ? { provider: sel.provider, model: sel.model } : null
+  } catch { return null }
 }
 
-/** 单次调用优先用显式模型，否则回落到设置里的默认模型。 */
+/** 摄入默认模型：动态跟随会话实时模型；无会话上下文时回落 settings.ingestModel，再回落 DSH 默认。 */
+function defaultModelFor() {
+  return resolveIngestModel(null, sessionModelOf(), readSettings().ingestModel)
+}
+
+/** 单次调用优先用显式模型，其次会话实时模型，再回落设置备用。 */
 function pickModel(input) {
-  if (input?.provider && input?.model) return { provider: input.provider, model: input.model }
-  return defaultModelFor()
+  return resolveIngestModel(input, sessionModelOf(), readSettings().ingestModel)
 }
 
 /** Agent 草案只接受一个 JSON 对象；允许代码块和前后说明。 */

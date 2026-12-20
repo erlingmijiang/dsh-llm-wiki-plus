@@ -392,7 +392,7 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 | `settings.reviewLimit` | 审阅页每页条数 |
 | `settings.defaultModel` | 已移除（旧配置会被兼容清理）；摄入/同步/解读在操作时选择模型，或由工具入参指定 `provider`/`model` |
 | `settings.maxIngestConcurrency` | 全局摄入并发 1–3，默认 1 |
-| `settings.ingestModel` | 摄入默认模型 `{provider, model}` 或 `null`（=DSH 默认）。单次调用显式传参优先；Studio 设置页可选。建议设为当前会话同款模型 |
+| `settings.ingestModel` | 摄入**备用**默认模型 `{provider, model}` 或 `null`。解析顺序：单次显式传参 > 会话实时模型（动态跟随，v0.1.26）> 本字段（仅无会话上下文时）> DSH 默认 |
 | `settings.watchNotes` | 是否监听 `notes/` 做零 LLM 结构对账，默认开启 |
 | `settings.autoIngestOnSave` | 保存笔记即触发语义摄入，默认关闭 |
 | `settings.freshnessDefaults` | 各来源类别默认复验天数 `{note, literature, reflection}`，默认 180 / 730 / 90 |
@@ -403,6 +403,7 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 
 不同供应商的配额互不影响，把批次分给不同 provider/model 可以并行提速：
 
+0. 默认行为（v0.1.26）：不显式指定时**动态跟随发起会话当时使用的模型**，入队时固化到 job，后台执行/续跑沿用；会话换模型后新入队的 job 自动跟随。
 1. 按批调用 `wiki_ingest_batch`，每批显式传不同的 `provider`/`model`（如 aliyun/qwen4-max 与另一供应商的模型各领一批）；
 2. `settings.maxIngestConcurrency` 调到 2–3，让不同供应商的 job 同时跑；
 3. 未显式传参的调用回落 `settings.ingestModel`，再回落 DSH 默认。
