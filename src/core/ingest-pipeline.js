@@ -444,6 +444,16 @@ export async function ingestSource(wiki, sourceRel, opts) {
   const reusedClaimIds = []
   const writeErrors = []
   const grounding = { exact: 0, fuzzy: 0, failed: 0, ambiguous: 0, unlocated: 0 }
+  // syncMode 去重索引（v0.1.25）：每次摄入一次性构建 active 断言 Map，
+  // 替代逐条全库扫描（万级断言库下约 10s/条的写入瓶颈根因）；写入后增量更新。
+  const dedupKey = (c) => `${c.s}\u0000${c.p}\u0000${JSON.stringify(c.o ?? null)}\u0000${JSON.stringify(c.q ?? null)}`
+  let activeDedup = null
+  if (opts.syncMode) {
+    activeDedup = new Map()
+    for (const old of await wiki.allClaims()) {
+      if (['asserted', 'contested'].includes(old.status)) activeDedup.set(dedupKey(old), old)
+    }
+  }
   const externalAlignment = { enabled: typeof opts.alignmentBackend === 'function', used: false, error: null }
   let externallyAligned = null
   if (externalAlignment.enabled && consolidated.some((c) => (c.ev ?? []).some((e) => typeof e?.quote === 'string' && e.quote.trim()))) {
@@ -500,11 +510,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
       }
       if (opts.syncMode) {
         // 同一事实不重复建断言；只复用当前 active 记录，历史/退休记录不参与。
-        const existing = (await wiki.allClaims()).find((old) =>
-          ['asserted', 'contested'].includes(old.status)
-          && old.s === claim.s && old.p === claim.p
-          && JSON.stringify(old.o) === JSON.stringify(claim.o)
-          && JSON.stringify(old.q ?? null) === JSON.stringify(claim.q ?? null))
+        const existing = activeDedup.get(dedupKey(claim))
         if (existing) {
           reusedClaimIds.push(existing.id)
           ledgerAppend(vaultRoot, LEDGER_OPS.CLAIM_LINKED, {
@@ -518,6 +524,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
       }
       const saved = await wiki.assert(claim)
       written.push(saved.id)
+      if (activeDedup) activeDedup.set(dedupKey(claim), { id: saved.id })
       ledgerAppend(vaultRoot, LEDGER_OPS.CLAIM_LINKED, {
         src: sourceRel,
         claim: saved.id,

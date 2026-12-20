@@ -180,6 +180,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   maxIngestConcurrency: 1,        // 1–3，全局摄入并发
   watchNotes: true,               // 只做结构对账/dirty，不自动调用 LLM
   autoIngestOnSave: false,        // 默认关；显式开启后才保存即摄入
+  ingestModel: null,              // {provider,model}|null，摄入默认模型（v0.1.25）
   freshnessDefaults: { note: 180, literature: 730, reflection: 90 }, // 新鲜度默认天数（用户确认）
 })
 
@@ -188,9 +189,10 @@ function readSettings() {
   return normalizeSettings({ ...DEFAULT_SETTINGS, ...cur }).settings
 }
 
-/** 旧的插件级默认模型已移除；每次操作必须显式选择模型。 */
+/** 摄入默认模型（v0.1.25）：设置里的 ingestModel；null 时回落 DSH 默认。
+ *  单次调用显式传参仍然优先（pickModel）。Agent 约定把它设为当前会话同款模型。 */
 function defaultModelFor() {
-  return null
+  return readSettings().ingestModel ?? null
 }
 
 /** 单次调用优先用显式模型，否则回落到设置里的默认模型。 */

@@ -392,11 +392,22 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 | `settings.reviewLimit` | 审阅页每页条数 |
 | `settings.defaultModel` | 已移除（旧配置会被兼容清理）；摄入/同步/解读在操作时选择模型，或由工具入参指定 `provider`/`model` |
 | `settings.maxIngestConcurrency` | 全局摄入并发 1–3，默认 1 |
+| `settings.ingestModel` | 摄入默认模型 `{provider, model}` 或 `null`（=DSH 默认）。单次调用显式传参优先；Studio 设置页可选。建议设为当前会话同款模型 |
 | `settings.watchNotes` | 是否监听 `notes/` 做零 LLM 结构对账，默认开启 |
 | `settings.autoIngestOnSave` | 保存笔记即触发语义摄入，默认关闭 |
 | `settings.freshnessDefaults` | 各来源类别默认复验天数 `{note, literature, reflection}`，默认 180 / 730 / 90 |
 
 库级配置在 `<vault>/.wiki/config.json`，与成本、任务、审阅数据同目录。
+
+### 多供应商并行摄入
+
+不同供应商的配额互不影响，把批次分给不同 provider/model 可以并行提速：
+
+1. 按批调用 `wiki_ingest_batch`，每批显式传不同的 `provider`/`model`（如 aliyun/qwen4-max 与另一供应商的模型各领一批）；
+2. `settings.maxIngestConcurrency` 调到 2–3，让不同供应商的 job 同时跑；
+3. 未显式传参的调用回落 `settings.ingestModel`，再回落 DSH 默认。
+
+注意：并行主要加速模型抽取阶段；断言写入是本地闸门操作，v0.1.25 起 syncMode 去重改为每次摄入构建一次索引（此前逐条全库扫描是大库写入慢的根因）。同一供应商内开多并发会争用其 TPM 配额，可能反而更慢——优先跨供应商并行。
 
 ## 日常使用
 

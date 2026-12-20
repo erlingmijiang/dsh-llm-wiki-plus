@@ -11,6 +11,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   maxIngestConcurrency: 1,
   watchNotes: true,
   autoIngestOnSave: false,
+  // 摄入默认模型（v0.1.25）：{provider, model} 或 null（=DSH 默认）。
+  // 单次调用显式传参优先；Agent 约定默认设为当前会话同款模型。
+  ingestModel: null,
   // 新鲜度默认天数（用户 2026-12-03 确认）：到期只标 stale 进待复验，不自动退休。
   freshnessDefaults: { note: 180, literature: 730, reflection: 90 },
 })
@@ -64,6 +67,10 @@ export function normalizeSettings(input = {}) {
   s.maxIngestConcurrency = clampInt(s.maxIngestConcurrency, 1, 3, 1)
   // 模型必须按单次操作选择；不再保留插件级默认模型。
   delete s.defaultModel
+  // 摄入默认模型：非法形状归一为 null（回落 DSH 默认），不报错。
+  const ingestModelBefore = JSON.stringify(s.ingestModel ?? null)
+  s.ingestModel = normalizeModel(s.ingestModel)
+  if (ingestModelBefore !== JSON.stringify(s.ingestModel)) changes.push('ingestModel 形状非法，已归一为 null')
   const freshBefore = JSON.stringify(s.freshnessDefaults ?? null)
   s.freshnessDefaults = normalizeFreshness(s.freshnessDefaults)
   if (freshBefore !== JSON.stringify(s.freshnessDefaults)) changes.push('freshnessDefaults 越界或缺失，已归一化')
