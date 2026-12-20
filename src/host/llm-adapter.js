@@ -6,6 +6,11 @@
 // 「未解析出任何断言」。现在：①抽取/压缩降低推理强度并给足预算；②只有推理
 // 没有答案时自动加预算重试，仍失败则抛出可操作的错误（而不是记成 0 条成功）；
 // ③输出类型检测 + 带上下文的一次修复重试；④模型显式声明「本块无断言」。
+//
+// 2026-12-20 修复（v0.1.24）：LLM 调用层此前对瞬时网络错误（ECONNRESET 等）与
+// 429/配额窗口限流没有任何重试，一次抖动就把整条摄入判失败（实测失败率 ~70%）。
+// 现在 streamOnce 对瞬时错误自动重试最多 3 次：网络类退避 5/15/30s，
+// 限流/配额/5xx 类 4 倍退避；余额不足/认证/取消等永久错误不重试。
 
 const STREAM_TIMEOUT_MS = 180000
 const DEFAULT_EXTRACT_MAX_TOKENS = 8192
@@ -156,8 +161,38 @@ function throwIfAborted(signal) {
   if (signal?.aborted) throw cancelledError()
 }
 
+/** 瞬时错误分类：net=网络中断，quota=限流/配额窗口/5xx；永久错误（余额/认证/取消）返回 null。 */
+const TRANSIENT_NET_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'])
+const TRANSIENT_NET_RE = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|ENOTFOUND|Connection error|socket disconnected|socket hang up|fetch failed|network error/i
+const TRANSIENT_QUOTA_RE = /\b429\b|quota exceeded|insufficient_quota|rate limit|too many requests|\b50[0234]\b|overloaded/i
+const TRANSIENT_RETRY_DELAYS_MS = [5000, 15000, 30000]
+
+export function transientLlmErrorKind(err) {
+  if (!err || err.code === 'SYNC_CANCELLED') return null
+  const msg = String(err.message ?? '')
+  if (/Insufficient Balance|余额不足/i.test(msg)) return null
+  if (TRANSIENT_NET_CODES.has(err.code) || TRANSIENT_NET_RE.test(msg)) return 'net'
+  if (TRANSIENT_QUOTA_RE.test(msg)) return 'quota'
+  return null
+}
+
+/** 瞬时错误自动重试包装：网络类退避 5/15/30s，限流/配额类 4 倍退避；永久错误直接抛出。 */
+async function streamOnce(ctx, args) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await streamOnceRaw(ctx, args)
+    } catch (err) {
+      const kind = transientLlmErrorKind(err)
+      if (args?.signal?.aborted || err?.code === 'SYNC_CANCELLED' || !kind || attempt >= TRANSIENT_RETRY_DELAYS_MS.length) throw err
+      const delay = TRANSIENT_RETRY_DELAYS_MS[attempt] * (kind === 'quota' ? 4 : 1)
+      await new Promise((resolve) => setTimeout(resolve, delay))
+      throwIfAborted(args?.signal)
+    }
+  }
+}
+
 /** 固定格式的一次流式调用，收集文本、推理量、结束原因与诊断。 */
-async function streamOnce(ctx, { provider, model, messages, maxTokens, reasoningEffort, purpose, signal }) {
+async function streamOnceRaw(ctx, { provider, model, messages, maxTokens, reasoningEffort, purpose, signal }) {
   const request = { provider, model, messages, purpose }
   if (Number.isFinite(maxTokens) && maxTokens > 0) request.maxTokens = maxTokens
   if (reasoningEffort) request.reasoningEffort = reasoningEffort
