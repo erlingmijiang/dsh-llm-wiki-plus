@@ -95,7 +95,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 
 安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；预设内置 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等 DSH 委托工具。管家是 **leader**：负责规划批次、建任务、分派、验收与异常排查；子代理/Agent Teams 是 **worker**：按约 10 个文件或一个子目录执行并汇报；单文件/轻量任务由管家直接处理。不会自动创建会话，也不会启动 dsh-master 的总管预设。
 
-- 版本：`0.1.22`（**Leader/Worker + 多模态/OpenDataLoader 材料链 + 递归通配目录规则**：①管家明确 leader 角色，子代理为 worker，轻量任务主 Agent 直接做；②PDF/EPUB 本地引擎 auto 优先级加入可选 `opendataloader-pdf`，并新增 `wiki_material`：可渲染 PDF 页面供 `read_image` 多模态理解、再把整理稿写入 temp 缓存；EPUB 增加 ziphtml 兜底与图片提取；③【笔记与分类】目录规则改为对整个 `notes/` 递归生效，支持 `*`/`?`/`**`、任意目录文件名通配（如 `*.json`/`*.py` 忽略）和自定义类别（不再限定固定下拉选项）；Agent 草案与摄入候选同步遵循递归忽略规则；本版本同步全面校对 README）
+- 版本：`0.1.27`（**Leader/Worker + 多模态/OpenDataLoader 材料链 + 递归通配目录规则 + 摄入模型/容错改进**：①管家明确 leader 角色，子代理为 worker，轻量任务主 Agent 直接做；②PDF/EPUB 本地引擎 auto 优先级加入可选 `opendataloader-pdf`，并新增 `wiki_material`：可渲染 PDF 页面供 `read_image` 多模态理解、再把整理稿写入 temp 缓存；EPUB 增加 ziphtml 兜底与图片提取；③【笔记与分类】目录规则改为对整个 `notes/` 递归生效，支持 `*`/`?`/`**`、任意目录文件名通配（如 `*.json`/`*.py` 忽略）和自定义类别（不再限定固定下拉选项）；Agent 草案与摄入候选同步遵循递归忽略规则；④v0.1.23–v0.1.26：长进度文件名哈希、LLM 瞬态网络/配额错误自动退避重试、`ingestModel` 备用默认模型 + `syncMode` 去重索引、摄入默认动态跟随发起会话实时模型；本版本同步 README 与测试基线 430）
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
 - 私用版另见 `dsh-llm-wiki-plus-personal`；本版本不包含冻结分享/导出能力。
@@ -173,8 +173,9 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **0 条断言的诊断**：抽取阶段自动选最低推理档、给足预算（默认 8192 tokens）；推理模型把预算烧光没给答案时自动加预算重试一次，仍失败就抛「只输出推理、没有答案」的可操作错误而不是记成 0 条成功。输出不是可解析 JSONL（散文/表格/坏 JSON）时，带「原文 + 上一次输出」修复重试一次；模型可用 `{"claims":[]}` 显式声明本块无断言。队列条目的告警会标出尝试次数、输出类型、推理字数与 finish 原因。
 - **摄入锁定浮层**：发起摄入的会话出现红色进度卡并锁定输入（队列滚动可见），其他会话只收到同模型占用提醒；完成后 3 秒自动消失。
 - **并发与断点**：全局摄入并发默认 1（可调到 2–3），排队不叠加；队列持久化，DSH 重启后标「已中断」，点「继续」才续跑。
+- **容错与性能（v0.1.23–v0.1.26）**：瞬态网络/配额错误自动退避重试；`syncMode` 去重索引每次摄入只构建一次，修复大库逐条全库扫描；长进度文件名改用哈希名，规避 Windows `MAX_PATH` ENOENT。
 - **仓库管理工具**：`wiki_ingest_batch`（一键后台摄入、材料自动转换缓存、`dryRun` 预检、`engine` 选择）/ `wiki_jobs`（list/get/wait/cancel/retry/resume，含分组进度）/ `wiki_material`（单材料转换、PDF 页面渲染、多模态 Markdown 回写缓存）/ `wiki_lint`（结构体检 + 可选语义缺口）/ `wiki_index`（重建/校验/修复）/ `wiki_config`（白名单配置与修复）。
-- **模型可选**：设置里指定默认摄入模型，摄入页预选，工具调用可临时覆盖。
+- **模型解析（v0.1.26）**：摄入默认动态跟随发起会话当时使用的模型并固化到 job（显式传参 > 会话实时模型 > `settings.ingestModel` 仅无会话上下文时备用 > DSH 默认）；会话换模型后新入队 job 自动跟随，设置/摄入页可选模型，工具可临时覆盖。
 - **快查**：本地倒排 + 中文二元组，零 LLM 成本；打分含协同因子（覆盖查询词越多分越高）与标题加权（实体名/页名命中更强），导航文件与实体页（断言的渲染视图）不进检索；命中高亮、类型筛选、点击打开。索引 v4 只持久化页面派生物，断言/实体文档加载时从真相现算（基线库索引 439KB→72.5KB，存储比 2.57×）。质量基线见 P0 报告（Hit@5 1.00 / MRR@5 0.913）。
 - **未摄入原文旁路（P1）**：`wiki_search scope=raw/auto` 只读检索 notes/sources 原文，结果带 `ingested`/`not_claim_truth` 标记与硬预算（条数/字符/文件数/时间），绝不写库、绝不自动升格为断言。
 - **研究问题缺口台账（P1）**：`wiki_ask gap` / `wiki_lint gaps+question` 把研究问题拆成原子要求，逐条判定证据覆盖（covered/partial/missing），附研究动作与原文候选；图谱侧栏「知识缺口」页签可视化。零 LLM。
@@ -646,7 +647,7 @@ node scripts/m3-seed.js
 node scripts/m4-seed.js
 ```
 
-当前基线：420/420 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、材料转换缓存、递归通配规则与 Agent 批量/子代理流程测试。
+当前基线：430/430 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、材料转换缓存、递归通配规则、Agent 批量/子代理流程、模型解析/配置、LLM 瞬态重试、进度文件名哈希与去重索引测试。
 
 轻量 Obsidian 副本演练（源库只读，目标库必须不存在）：
 
@@ -775,6 +776,11 @@ npm run graph:harness
 | **v0.1.20** | **Leader/Worker + 多模态材料链 + 递归通配目录规则**：①管家 persona/系统提示明确 leader 角色：规划、分派 worker、验收、排查异常与重试；轻量任务直接执行；②`wiki_material` 新工具：单材料多引擎转换、PDF 页面渲染成 PNG 供 `read_image` 调用多模态模型、`save_markdown` 回写 temp 缓存；`prepare-material-cache.py` auto 增加按需的 `opendataloader-pdf` 引擎（需 Java 11+ 与 pip 安装），EPUB 增加 ziphtml 兜底和图片提取；③目录规则递归覆盖整个 notes/，支持 `**`、任意层文件名通配忽略（`*.json`/`*.py` 等）与自定义类别；Studio 类别改为可输入 datalist、默认类别可自定义、Agent 草案与摄入候选/规划/索引同步遵循；④保留 420 测试全绿 |
 | **v0.1.21** | **PDF 页面渲染 Python 探测修正**：`wiki_material render_pages` 改为只选择能 import PyMuPDF（fitz）的 Python，避免多 Python 环境命中无 fitz 的解释器。420 测试全绿 |
 | **v0.1.22** | **README 全面对齐**：仅文档与版本号更新——补充可选 Python 材料转换依赖（markitdown/PyMuPDF/RapidOCR/OpenDataLoader PDF + Java 11+）、Leader/Worker 工作流与 18 个工具清单（含 `wiki_material`/`wiki_research`）、【笔记与分类】递归通配忽略与自定义类别、材料缓存/多模态兜底流程、配置字段与故障排查；不改变运行时代码。420 测试全绿 |
+| **v0.1.23** | **长进度文件名哈希**：进度文件名过长触发 Windows `MAX_PATH` ENOENT 时改用哈希名，避免断点/续跑写入失败。 |
+| **v0.1.24** | **LLM 瞬态错误自动重试**：网络/配额类瞬态错误自动退避重试，减少批量摄入因瞬时故障整批失败。 |
+| **v0.1.25** | **`ingestModel` 备用默认模型 + `syncMode` 去重索引**：新增 `settings.ingestModel`（无会话上下文时备用，解析优先显式传参/会话模型/DSH 默认）；`syncMode` 去重改为每次摄入只构建一次索引，修复逐条全库扫描导致的写入慢。 |
+| **v0.1.26** | **摄入默认动态跟随会话实时模型**：未显式指定时跟随发起会话当时使用的模型，入队时固化到 job，后台执行/续跑沿用；`settings.ingestModel` 降级为无会话上下文时的备用值；Studio 与测试同步更新。430 测试全绿 |
+| **v0.1.27** | **README 同步 v0.1.26**：更新版本摘要与功能说明（模型跟随/容错/syncMode），补充 v0.1.23–v0.1.26 里程碑与 430 测试基线；仅文档与版本号，不改变运行时代码。430 测试全绿 |
 | **v0.1.7** | **修复预设加载**：`tool-fs-search` 补上必填 `sampleOverCapGlobResults: false`，解决「LLM Wiki 管家」选择时报 `invalid config`。381 测试 |
 | **v0.1.6** | **LLM Wiki 管家预设**：`cordis.patch.yml` 注册可选 Agent 预设 `llm-wiki-steward`（order 94），包含人格、指令、时间、文件、搜索、待办、Web 与压缩；只在新会话中手动选择，不自动创建会话，不触碰 dsh-master 总管。381 测试 |
 | **v0.1.5** | **使用反馈修复**：首页摘要改内存+磁盘缓存并后台刷新；默认模型选择跳过无模型 provider（修复 Agent 摄入/同步全批失败）；摄入锁定只盖输入框；新增临时忽略列表；图谱支持全部节点、布局缓存、四参数调节与节点拖动；审阅新增「生成 AI 解读」按钮。381 测试、16 基准门槛全绿 |
