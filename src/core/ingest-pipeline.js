@@ -36,8 +36,12 @@ function normalizeEvidenceSrc(vaultRoot, src, fallback) {
   return findEvidenceSource(vaultRoot, src) ?? src.trim().replace(/^\.\//, '')
 }
 
-function progressPath(vaultRoot, sourceRel) {  const safe = sourceRel.replace(/[\\/:*?"<>|]/g, '_')
-  return path.join(vaultPaths(vaultRoot).ingestProgress, `${safe}.json`)
+function progressPath(vaultRoot, sourceRel) {
+  const safe = sourceRel.replace(/[\\/:*?"<>|]/g, '_')
+  // Windows MAX_PATH≈260：超长源路径拍平后创建文件会 ENOENT（读长路径可行、创建不行）。
+  // 长名改用内容哈希短名；短名保持原样，兼容既有断点文件。
+  const name = safe.length > 120 ? `h_${contentHash(sourceRel).slice(0, 32)}` : safe
+  return path.join(vaultPaths(vaultRoot).ingestProgress, `${name}.json`)
 }
 
 export function readProgress(vaultRoot, sourceRel) {

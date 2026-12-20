@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { openVault } from '../lib.js'
 import { sourceIdentity } from '../content-hash.js'
-import { ingestSource, chunkSource, writeProgress, DEFAULT_BUDGET } from '../ingest-pipeline.js'
+import { ingestSource, chunkSource, writeProgress, readProgress, DEFAULT_BUDGET } from '../ingest-pipeline.js'
 
 function tmp(tag) { return fs.mkdtempSync(path.join(os.tmpdir(), `wiki-${tag}-`)) }
 
@@ -57,4 +57,20 @@ test('ingestSource 续跑：所有块都已完成时也不得丢断言（THU-MAI
   assert.equal(r.parsed, chunkTotal)
   assert.equal(r.claims, chunkTotal)
   assert.equal((await wiki.allClaims()).length, chunkTotal)
+})
+
+test('超长源路径的断点文件用哈希短名，避免 Windows MAX_PATH ENOENT', () => {
+  const vault = tmp('resume-longpath')
+  openVault(vault, { autoInit: true })
+  const longName = 'Easy Dataset：A Unified and Extensible Framework for Synthesizing LLM Fine-Tuning Data@arXiv：2507.04009@非结构化文档合成微调数据的可视化框架'.repeat(2)
+  const rel = `notes/。相关书籍资料扩展阅读/研究论文/temp/${longName}.pdf/${longName}.md`
+  assert.ok(rel.length > 220, '构造的源路径应足够长')
+  writeProgress(vault, rel, { sourceIdentity: rel, chunkTotal: 3, completedThrough: 1 })
+  const back = readProgress(vault, rel)
+  assert.equal(back.completedThrough, 1, '长名源应能写读断点')
+  const dir = path.join(vault, '.wiki', 'ingest-progress')
+  const files = fs.readdirSync(dir)
+  assert.equal(files.length, 1)
+  assert.ok(path.join(dir, files[0]).length < 260, '断点文件全路径必须低于 MAX_PATH')
+  assert.ok(files[0].startsWith('h_'), '长名应落哈希短名')
 })
