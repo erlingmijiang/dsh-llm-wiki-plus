@@ -146,3 +146,45 @@ test('summarizeJob：按 10 个一组汇总完成/失败/claims', () => {
   assert.equal(summary.groups[2].complete, false)
   assert.equal(summary.percent, 65)
 })
+
+test('批量摄入队列：运行中取消不被进度写回覆盖（2026-12-21 回归）', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-job-cancel-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  openVault(root, { autoInit: true })
+  fs.mkdirSync(path.join(root, 'raw/sources'), { recursive: true })
+  for (const name of ['a', 'b', 'c']) {
+    fs.writeFileSync(path.join(root, 'raw/sources', `${name}.md`), `# ${name}\n内容`, 'utf8')
+  }
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  let outlineCalls = 0
+  const mockLlm = async ({ phase }) => {
+    if (phase === 'outline') {
+      outlineCalls++
+      if (outlineCalls === 1) await gate // 把第一项钉在 running，模拟长任务
+      return { outline: '大纲' }
+    }
+    return { claims: [] }
+  }
+  const q = new IngestJobQueue(root, () => mockLlm, () => false, { getLimit: () => 1 })
+  const job = q.start(['raw/sources/a.md', 'raw/sources/b.md', 'raw/sources/c.md'], { model: 'mock' })
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline) {
+    if (q.get(job.id).items[0].status === 'running') break
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  assert.equal(q.get(job.id).items[0].status, 'running')
+  q.cancel(job.id)
+  const afterCancel = q.get(job.id)
+  assert.equal(afterCancel.cancelRequested, true)
+  assert.equal(afterCancel.items[1].status, 'cancelled')
+  release() // 放行第一项，触发后续进度写回（原 bug 在此冲掉取消标志）
+  const waited = await waitForJob(q, job.id, { timeoutMs: 8000, pollMs: 20 })
+  assert.equal(waited.timedOut, false)
+  assert.equal(waited.job.status, 'cancelled', '取消标志必须存活，批次以 cancelled 收尾')
+  assert.equal(waited.job.cancelRequested, true)
+  assert.equal(waited.job.items[1].status, 'cancelled', '已取消的排队项不得复活')
+  assert.equal(waited.job.items[2].status, 'cancelled', '已取消的排队项不得复活')
+  assert.equal(outlineCalls, 1, '取消后不得再处理后续源')
+  assert.ok(['done', 'cancelled'].includes(waited.job.items[0].status))
+})

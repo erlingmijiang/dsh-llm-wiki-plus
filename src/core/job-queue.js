@@ -214,6 +214,24 @@ export class IngestJobQueue {
   }
 
   save(job) {
+    // 合并磁盘上的取消请求（2026-12-21 修复）：运行中批次的内存对象不能覆盖
+    // cancel() 写入的 cancelRequested——此前 onProgress 先把旧内存状态写回磁盘
+    // 再读盘检查，取消标志在被读到之前就被覆盖，已取消的排队项也被复活，
+    // 导致运行中批次的取消永远不生效。resume() 以 queued 状态写盘清标志，
+    // 不受此合并影响；终态写盘也不合并，避免复活历史取消标志。
+    if ((job.status === 'running' || job.status === 'cancelling') && !job.cancelRequested) {
+      const live = this.get(job.id)
+      if (live?.cancelRequested) {
+        job.cancelRequested = true
+        job.status = 'cancelling'
+        for (const item of job.items) {
+          if (item.status === 'queued') {
+            item.status = 'cancelled'
+            item.phase = '已取消'
+          }
+        }
+      }
+    }
     job.updatedAt = new Date().toISOString()
     writeJson(path.join(this.dir, `${job.id}.json`), job)
   }
@@ -242,7 +260,7 @@ export class IngestJobQueue {
     try {
       for (const item of job.items) {
         const live = this.get(job.id)
-        if (live?.cancelRequested) { cancelled = true; break }
+        if (live?.cancelRequested) { job.cancelRequested = true; cancelled = true; break }
         if (item.status !== 'queued') continue
         item.status = 'running'
         item.phase = '准备'
@@ -360,6 +378,7 @@ export class IngestJobQueue {
           if (isMaterial) item.materialDone = true
         } catch (err) {
           if (err.code === 'INGEST_CANCELLED') {
+            job.cancelRequested = true
             cancelled = true
             item.status = 'cancelled'
             item.phase = '已取消'
