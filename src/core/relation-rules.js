@@ -30,18 +30,7 @@ export function normalizeEntityKey(value) {
 
 export function resolveEntityRef(wiki, ref) {
   if (typeof ref !== 'string' || !ref.trim()) return null
-  const entities = wiki.entities()
-  if (entities[ref]) return ref
-  const canonical = (ref.startsWith('ent_') ? ref.slice(4).replace(/[_-]+/g, ' ') : ref).trim() || ref
-  const lower = canonical.toLowerCase()
-  const norm = normalizeEntityKey(canonical)
-  for (const e of Object.values(entities)) {
-    if (e.canonical?.toLowerCase() === lower) return e.id
-    if ((e.aliases ?? []).some((a) => String(a).toLowerCase() === lower)) return e.id
-    if (norm && normalizeEntityKey(e.canonical) === norm) return e.id
-    if (norm && (e.aliases ?? []).some((a) => normalizeEntityKey(a) === norm)) return e.id
-  }
-  return null
+  return wiki.findEntityRef(ref)
 }
 
 /**
@@ -54,7 +43,9 @@ export function resolveEntityRef(wiki, ref) {
 export async function deriveRelations(wiki, { maxDepth = 2, apply = true, maxRounds = 3 } = {}) {
   const ont = wiki.readOntology() ?? { properties: {} }
   const props = ont.properties ?? {}
-  const entities = wiki.entities()
+  const state = wiki.state()
+  await state.ensureClaimsLoaded()
+  const entities = state.entities()
   const byRule = { inverse: 0, symmetric: 0, transitive: 0 }
   const ids = []
   let rejected = 0
@@ -65,7 +56,7 @@ export async function deriveRelations(wiki, { maxDepth = 2, apply = true, maxRou
   // 闭包可能多跳（逆关系作用于推导结果等），迭代到不再新增为止（上限 maxRounds）。
   while (rounds < maxRounds) {
     rounds++
-    const claims = (await wiki.allClaims()).filter((c) => LIVE_STATUS.has(c.status))
+    const claims = state.liveClaims()
     const existing = new Set(claims.map((c) => claimKey(c.s, c.p, c.o)))
     const pending = []
     const seen = new Set()
@@ -134,14 +125,9 @@ export async function deriveRelations(wiki, { maxDepth = 2, apply = true, maxRou
     preview = preview.concat(pending.map((c) => ({ s: c.s, p: c.p, o: c.o, rule: c.derived.rule })))
     if (!pending.length) break
     if (!apply) break
-    for (const c of pending) {
-      try {
-        const saved = await wiki.assert(c)
-        ids.push(saved.id)
-      } catch {
-        rejected++ // 闸门拒：本体 domain/range 不允许，留待本体提案解决
-      }
-    }
+    const batch = await wiki.assertMany(pending)
+    for (const saved of batch.claims) ids.push(saved.id)
+    rejected += batch.errors.length // 闸门拒：本体 domain/range 不允许，留待本体提案解决
   }
   return {
     derived: ids.length,

@@ -59,11 +59,11 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { listSourceFiles, findEvidenceSource } from './src/core/source-layout.js'
 import { pagePathForEntity } from './src/core/page-path.js'
 import { listIntakeCandidates, validateIntakeSources } from './src/core/intake-candidates.js'
-import { planNoteIngestBatch } from './src/core/ingest-batch-plan.js'
+import { planNoteIngestBatch, partitionBatchRoutes } from './src/core/ingest-batch-plan.js'
 import { collectNoteImages } from './src/core/note-media.js'
 import { writeSecret, secretStatus } from './src/core/key-store.js'
 import { runDocumentConversion, isConvertibleDocument } from './src/host/doc-converter.js'
-import { convertMaterialToCache, renderMaterialPages, saveMaterialMarkdown } from './src/host/material-converter.js'
+import { convertMaterialToCache, renderMaterialPages, saveMaterialMarkdown, analyzeMaterial } from './src/host/material-converter.js'
 import { findMaterialCache, isCacheableMaterial } from './src/core/material-cache.js'
 import { runAgentResearch } from './src/host/research-runner.js'
 import { searchWeb as searchWebImpl, fetchUrl as fetchUrlImpl, providerAvailability, resolveCredential, CREDENTIAL_REFS, PROVIDER_LABELS } from './src/host/search-router.js'
@@ -147,6 +147,7 @@ function jobQueueFor(ctx, vault) {
       profile: profilePromptContext(vault),
     }), () => readSettings().autoRenderAfterIngest, {
       getLimit: () => readSettings().maxIngestConcurrency,
+      getProviderLimit: () => readSettings().maxProviderConcurrency,
       getAlignmentBackend: () => alignmentBackendFor(ctx),
       // 图像随笔记：队列执行前解析该源引用的本地图片（多模态模型才发送）。
       getMedia: (source, model) => prepareNoteImages(ctx, vault, source, model),
@@ -179,6 +180,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   autoRenderAfterIngest: true,
   reviewLimit: 10,
   maxIngestConcurrency: 1,        // 1–3，全局摄入并发
+  maxProviderConcurrency: 1,      // 1–3，同一供应商并发上限（防止同通道 TPM 挤兑）
   watchNotes: true,               // 只做结构对账/dirty，不自动调用 LLM
   autoIngestOnSave: false,        // 默认关；显式开启后才保存即摄入
   ingestModel: null,              // {provider,model}|null，摄入默认模型（v0.1.25）
@@ -865,7 +867,10 @@ export function apply(ctx) {
           }
           return ingestSlot(readSettings().maxIngestConcurrency, () => input.allDirty
             ? syncDirtyNotes(wiki, syncOptions)
-            : syncNoteIncremental(wiki, input.note, syncOptions))
+            : syncNoteIncremental(wiki, input.note, syncOptions), {
+            provider: model?.provider ?? null,
+            providerLimit: readSettings().maxProviderConcurrency,
+          })
         }
         if (!input.source) throw new Error('source、note 或 allDirty=true 必须提供一项')
         // 和批量队列共用同一个全局并发额度，避免单文件摄入叠在批次上。
@@ -876,7 +881,10 @@ export function apply(ctx) {
           alignmentBackend: alignmentBackendFor(ctx),
           provider: model?.provider,
           model: model?.model,
-        }))
+        }), {
+          provider: model?.provider ?? null,
+          providerLimit: readSettings().maxProviderConcurrency,
+        })
         return result
       } catch (err) {
         return { isError: true, error: err.message }
@@ -1209,7 +1217,7 @@ export function apply(ctx) {
   // ─── 仓库管理工具（批量摄入 / 队列 / 体检 / 索引 / 配置）────────
   lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ingest_batch',
-    description: '一键后台批量摄入：支持 notes/ 目录、sources、文件或目录。notes 文本按笔记同步入队（不复制进 sources）；PDF/EPUB/.scroll.html/Office 材料自动转换成 temp 缓存（优先复用缓存；engine 可选 auto/opendataloader/markitdown/pymupdf/ocr，auto 依次尝试 OpenDataLoader PDF→markitdown→PyMuPDF→RapidOCR）；库外纯文本复制到 sources/<内容哈希>/。立即返回 jobId，不会阻塞本轮；用 wiki_jobs 查进度、wait 等待、cancel/retry/resume 管理。默认最多 20 个，超过需 all=true；dryRun=true 只返回将处理的清单。',
+    description: '一键后台批量摄入：支持 notes/ 目录、sources、文件或目录。notes 文本按笔记同步入队（不复制进 sources）；PDF/EPUB/.scroll.html/Office 等未缓存材料在默认 materialMode=worker 下不自动入队，而是返回 workerTasks 由子代理执行（wiki_material analyze→convert/render_pages+read_image→save_markdown→提交缓存），已有缓存的材料自动按缓存笔记入队；materialMode=auto 时保留旧行为，由宿主自动转换成 temp 缓存（engine 可选 auto/opendataloader/markitdown/pymupdf/ocr）；库外纯文本复制到 sources/<内容哈希>/。立即返回 jobId，不会阻塞本轮；用 wiki_jobs 查进度、wait 等待、cancel/retry/resume 管理。默认最多 20 个，超过需 all=true；dryRun=true 只返回将处理的清单与 workerTasks。',
     parameters: {
       type: 'object',
       properties: {
@@ -1221,6 +1229,7 @@ export function apply(ctx) {
         provider: { type: 'string', description: '临时覆盖模型 provider' },
         model: { type: 'string', description: '临时覆盖模型 ID' },
         engine: { type: 'string', enum: ['auto', 'opendataloader', 'markitdown', 'pymupdf', 'fitz', 'ocr', 'rapidocr'], default: 'auto', description: '材料转换引擎；auto 按 OpenDataLoader→markitdown→PyMuPDF→RapidOCR 依次回退' },
+        materialMode: { type: 'string', enum: ['worker', 'auto'], default: 'worker', description: 'worker（默认）：未缓存材料返回 workerTasks，由子代理自主分析/转换/多模态阅读后写缓存再入队；auto：旧行为，宿主队列自动转换材料' },
       },
       required: ['paths'],
     },
@@ -1271,10 +1280,16 @@ export function apply(ctx) {
           err.maxFiles = limit
           throw err
         }
+        const materialMode = input.materialMode === 'auto' ? 'auto' : 'worker'
+        const routes = partitionBatchRoutes(items, { materialMode })
+        const autoItems = routes.autoItems
+        const workerTasks = routes.workerTasks
         const counts = {
           note: items.filter((item) => item.kind === 'note').length,
           material: items.filter((item) => item.kind === 'material').length,
           source: items.filter((item) => item.kind === 'source').length,
+          auto: autoItems.length,
+          worker: workerTasks.length,
         }
         if (input.dryRun === true) {
           return {
@@ -1285,37 +1300,45 @@ export function apply(ctx) {
                 dryRun: true,
                 count: items.length,
                 counts,
-                items: items.slice(0, 200),
+                items: autoItems.slice(0, 200),
+                autoItems: autoItems.slice(0, 200),
+                workerTasks: workerTasks.slice(0, 200),
                 itemsTruncated: items.length > 200,
                 needsProcessing: plan.needsProcessing.slice(0, 50),
                 rejected: plan.rejected.slice(0, 50),
                 duplicates: plan.duplicates.length,
-                hint: '确认后去掉 dryRun 并带上 all=true（超过单次上限时）再次调用；可用 group 分批交给子代理。',
+                hint: 'autoItems 可直接入队；workerTasks 必须分派给 worker 用 wiki_material 自主执行（analyze→convert/render_pages+read_image→save_markdown→wiki_ingest_batch 缓存入队），不要等待宿主自动转换。需要旧行为可显式传 materialMode=auto。',
               }, null, 2),
             }],
           }
         }
-        if (!items.length) {
+        if (!autoItems.length) {
           return {
             content: [{
               type: 'text',
               text: JSON.stringify({
                 ok: true,
                 queued: 0,
+                jobId: null,
+                autoItems: [],
+                workerTasks,
+                counts,
                 copied: 0,
                 duplicates: plan.duplicates,
                 rejected: plan.rejected,
                 needsProcessing: plan.needsProcessing,
-                hint: plan.needsProcessing.length
-                  ? '没有纯文本可入队；needsProcessing 里的文件需要先提取/转换成 .md（PDF 抽文本、图片 OCR 或描述、音频转写、PPT 导出大纲），把结果作为 .md 路径再次调用（会自动纳管进 sources；旧 raw/sources 也可直接使用）'
-                  : '没有新的可摄入文本源',
+                hint: workerTasks.length
+                  ? '只有待 worker 处理的材料：请按 workerTasks 建任务并分派给子代理执行（analyze→convert/render_pages+read_image→save_markdown→wiki_ingest_batch 提交缓存），不要只等队列；需要宿主自动转换才显式传 materialMode=auto。'
+                  : (plan.needsProcessing.length
+                    ? '没有可自动入队的项；needsProcessing 里的文件需要先提取/转换成 .md，把结果作为 .md 路径或缓存再次调用'
+                    : '没有新的可摄入文本源'),
               }, null, 2),
             }],
           }
         }
         const copied = applyIntake(plan)
         const model = pickModel(input)
-        const job = jobQueueFor(ctx, vault).start(items, {
+        const job = jobQueueFor(ctx, vault).start(autoItems, {
           provider: model?.provider,
           model: model?.model,
           sessionId: exec?.agent?.id ?? null,
@@ -1329,6 +1352,7 @@ export function apply(ctx) {
               jobId: job.id,
               queued: job.total,
               counts,
+              workerTasks,
               copied: copied.length,
               duplicates: plan.duplicates.length,
               rejected: plan.rejected.length,
@@ -1337,10 +1361,12 @@ export function apply(ctx) {
               model: model ? `${model.provider}/${model.model}` : 'DSH 默认',
               materialEngine: job.materialEngine ?? 'auto',
               sessionId: job.sessionId,
-              items: job.items.slice(0, 50).map((item) => ({ source: item.source, kind: item.kind })),
+              autoItems: job.items.slice(0, 50).map((item) => ({ source: item.source, kind: item.kind })),
               summary: summarizeJob(job),
               rejectedDetail: plan.rejected.slice(0, 20),
-              next: '用 wiki_jobs action=get/wait 查看进度；每完成约 10 个汇报一次；失败项可 wiki_jobs retry 或 resume。材料转换失败时：用 wiki_material action=render_pages 渲染 PDF 页面，自己或用多模态子代理 read_image 阅读后 action=save_markdown 写回缓存，再重试；EPUB/Office 可换 engine 或查 wiki_material status。',
+              next: workerTasks.length
+                ? 'autoItems 已入队；workerTasks 需分派子代理执行（wiki_material analyze→convert/render_pages+read_image→save_markdown→wiki_ingest_batch 缓存入队）。用 wiki_jobs get/wait 跟踪 auto job；不要设只监控的 worker。'
+                : '用 wiki_jobs action=get/wait 查看进度；每完成约 10 个汇报一次；失败项可 wiki_jobs retry 或 resume。',
             }, null, 2),
           }],
         }
@@ -1358,11 +1384,11 @@ export function apply(ctx) {
 
   lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_material',
-    description: '原始材料转换与多模态兜底：status 查缓存状态；convert 用本地引擎转换 PDF/EPUB/.scroll.html/Office（engine=auto 依次尝试 OpenDataLoader PDF→markitdown→PyMuPDF→RapidOCR）；render_pages 把 PDF 页面渲染成 PNG，供多模态模型/子代理用 read_image 阅读；save_markdown 把模型/子代理整理出的 Markdown 写入 temp 缓存，随后 wiki_ingest_batch 即可复用。',
+    description: '原始材料转换与多模态兜底：status 查缓存状态；analyze 只读探测页数/文本层/低文本页/图片/加密与建议策略（PDF/EPUB/scroll），供 worker 自主决策；convert 用本地引擎转换 PDF/EPUB/.scroll.html/Office（engine=auto 依次尝试 OpenDataLoader PDF→markitdown→PyMuPDF→RapidOCR）；render_pages 把 PDF 页面渲染成 PNG，供多模态模型/子代理用 read_image 阅读；save_markdown 把模型/子代理整理出的 Markdown 写入 temp 缓存（append=true 可分段追加），随后 wiki_ingest_batch 即可复用。',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['status', 'convert', 'render_pages', 'save_markdown'], default: 'status' },
+        action: { type: 'string', enum: ['status', 'analyze', 'convert', 'render_pages', 'save_markdown'], default: 'status' },
         path: { type: 'string', description: '材料路径（库内相对路径或绝对路径），如 notes/某目录/paper.pdf' },
         engine: { type: 'string', enum: ['auto', 'opendataloader', 'markitdown', 'pymupdf', 'fitz', 'ocr', 'rapidocr'], default: 'auto' },
         force: { type: 'boolean', default: false, description: '强制重新转换（忽略已有缓存）' },
@@ -1370,6 +1396,7 @@ export function apply(ctx) {
         dpi: { type: 'number', default: 120 },
         maxPages: { type: 'number', default: 60 },
         markdown: { type: 'string', description: 'save_markdown 写入的完整 Markdown 正文' },
+        append: { type: 'boolean', default: false, description: 'save_markdown 为 true 时追加到已有缓存（按页分段整理后顺序拼接）' },
       },
       required: ['path'],
     },
@@ -1396,6 +1423,21 @@ export function apply(ctx) {
               hint: exists
                 ? '没有缓存时可用 convert 转换；PDF 复杂版面或转换失败时用 render_pages + read_image（多模态模型/子代理）理解页面，再 save_markdown。'
                 : '材料文件不存在',
+            }, null, 2),
+          }],
+        }
+      }
+      if (action === 'analyze') {
+        const analyzed = await analyzeMaterial(vault, rel)
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              ok: true,
+              ...analyzed,
+              hint: analyzed.needsVision
+                ? '低文本/多图/扫描版面：优先用 render_pages 分批渲染页面，再用 read_image 阅读并整理 Markdown；也可先尝试 convert 本地引擎。'
+                : '可先用 convert 本地引擎转换并检查质量；复杂图表/公式页再用 render_pages + read_image 补充。',
             }, null, 2),
           }],
         }
@@ -1437,7 +1479,7 @@ export function apply(ctx) {
         }
       }
       if (action === 'save_markdown') {
-        const cache = saveMaterialMarkdown(vault, rel, input.markdown)
+        const cache = saveMaterialMarkdown(vault, rel, input.markdown, { append: input.append === true })
         return {
           content: [{
             type: 'text',
@@ -1445,7 +1487,7 @@ export function apply(ctx) {
               ok: true,
               path: rel,
               cache,
-              hint: 'Markdown 已写入 temp 缓存；用 wiki_ingest_batch 或 wiki_jobs retry 继续摄入。',
+              hint: 'Markdown 已写入 temp 缓存；用 wiki_ingest_batch（缓存已存在时会按缓存笔记自动入队）或 wiki_jobs retry 继续摄入。',
             }, null, 2),
           }],
         }
@@ -2044,11 +2086,11 @@ export function apply(ctx) {
 可用工具（18 个）：wiki_search（快查）、wiki_ask（深查：impact/history/dispute/gap）、wiki_page、wiki_ontology、wiki_ingest（单篇/单源/全 dirty 同步）、wiki_ingest_batch（批量目录/材料摄入，后台队列）、wiki_jobs（队列：list/get/wait/cancel/retry/resume）、wiki_material（材料转换引擎/PDF 页面渲染/写入多模态 Markdown 缓存）、wiki_lint、wiki_index、wiki_config、wiki_assert、wiki_review、wiki_health、wiki_verify、wiki_diff、wiki_compact、wiki_research。
 工作规则（必须遵守）：
 1. 摄入、PDF/EPUB/.scroll.html 材料转换、队列查看一律使用 wiki_* 工具；不要通过 terminal/curl 操作 Studio 网页接口，不要自己另写后台摄入脚本或绕过插件队列。
-2. 批量摄入先用 wiki_ingest_batch（可先 dryRun 查看清单）；它会自动把可转换材料生成 temp 缓存并进入持久后台队列，立即返回 jobId，不要等待整批跑完才结束本轮。notes 目录规则已递归生效：excluded 的文件（如 *.json、*.py 或路径通配）不会进入候选，自定义类别只要不是 excluded/technical 都按笔记处理。
+2. 纯文本/笔记/sources 批量摄入用 wiki_ingest_batch（可先 dryRun 查看清单），自动入持久队列并立即返回 jobId。**未缓存的 PDF/EPUB/.scroll.html/Office 材料默认 materialMode=worker：不会自动入队，而是返回 workerTasks**；只有显式 materialMode=auto 才由宿主队列自动转换。已有 temp 缓存的材料会自动按缓存笔记入队。notes 目录规则已递归生效：excluded 的文件（如 *.json、*.py 或路径通配）不会进入候选，自定义类别只要不是 excluded/technical 都按笔记处理。
 3. 进度用 wiki_jobs（list/get/wait）查询；每完成约 10 个向用户汇报一次进度与失败项。
-4. 你是 leader：先规划批次与验收标准（可先 dryRun 盘点），建共享任务（team_task_*，可加依赖），再调度 subagent / Agent Teams 作为 worker；每个 worker 负责约 10 个文件或一个子目录，调用 wiki_ingest_batch 并用 wiki_jobs wait 跟踪，完成后返回“完成数/失败数/异常/证据”。你负责汇总验收：核对 wiki_jobs 计数与失败项、必要时 retry/resume 或重派，不要只转发 worker 的话。单文件或轻量任务你直接执行，不必委派；作为子代理时只执行分配批次并简洁汇报，不重复规划或无限再分派。
+4. 你是 leader：先规划批次与验收标准（可先 dryRun 盘点），建共享任务（team_task_*，可加依赖），再调度 subagent / Agent Teams 作为 worker。纯文本/轻量任务你可直接执行或入队；**复杂材料（workerTasks）必须交给 worker 亲自执行，不允许创建只负责监控队列的 worker**。每个 worker 负责约 10 个材料或一个子目录，自主完成分析/转换/多模态阅读/写缓存并提交入库，返回“完成数/失败数/异常/证据/jobId”；你负责汇总验收、核对失败项、必要时重试或重派。
 5. 单篇笔记同步用 wiki_ingest note=...；全库 dirty 用 allDirty=true。
-6. PDF/EPUB 不限制单一手段：本地自动转换优先（OpenDataLoader PDF 若已安装 → markitdown → PyMuPDF → RapidOCR）；遇到转换失败、复杂表格/公式/版面或需要看图理解时，用 wiki_material action=render_pages 把 PDF 页面渲染为 PNG，自己或用多模态子代理以 read_image 阅读页面，再用 wiki_material action=save_markdown 写入 temp 缓存后继续摄入。不要把“无法转换”当成终点。
+6. 复杂材料由 worker 自主执行（不限制单一手段）：先 wiki_material action=analyze 探测页数/文本层/低文本页/图片/加密与建议策略；可本地 convert（OpenDataLoader PDF 若安装 → markitdown → PyMuPDF → RapidOCR），也可用 render_pages 把 PDF 页面渲染为 PNG，以 read_image 亲读页面（可分批 pages，配合 save_markdown append=true 写入/追加缓存），再以 wiki_ingest_batch 提交缓存笔记（缓存存在时自动入队，不会回到宿主自动转换）。worker 优先选择支持图像输入且与摄入队列不同 provider/model 的模型；没有独立通道时只设一个执行 worker，不增设监控 worker，也不高频轮询；leader 自己低频 wiki_jobs wait。不要把“无法转换”当成终点；也不要在摄入队列上用同一供应商并发挤兑。
 目录规则：默认类别 ${notesPolicy.default}；类别 ${Object.keys(notesPolicy.classes ?? {}).join('、') || '（默认）'}；规则 ${policyRules || '（默认）'}。调整目录规则需在 Studio「笔记与分类」由人工保存，不要绕过确认直接改策略。
 规则：本体与既有断言的变更必须用 propose，人工在 UI 批准/接受后才生效；修复只动可重建物（索引/页面/断链）。
 本体版本：${ont?.version ?? '未知'}；类：${Object.keys(ont?.classes ?? {}).join('、')}。

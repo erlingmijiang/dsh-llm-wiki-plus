@@ -28,10 +28,14 @@ test('系统提示词：引导 Agent 直接用 wiki_* 工具与子代理，不�
     'wiki_jobs',
     'wiki_material',
     'subagent / Agent Teams',
-    '自动把可转换材料生成 temp 缓存',
     '你是 leader',
+    'materialMode=worker',
+    'workerTasks',
+    '不允许创建只负责监控队列的 worker',
+    'analyze',
     'render_pages',
     'read_image',
+    'save_markdown append=true',
     'notes 目录规则已递归生效',
   ]) {
     assert.ok(source.includes(marker), `系统提示词缺少工作流规则：${marker}`)

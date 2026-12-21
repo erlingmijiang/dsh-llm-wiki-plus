@@ -165,13 +165,40 @@ export async function renderMaterialPages(vaultRoot, materialRel, { pages = '', 
   }
 }
 
+/**
+ * 只读探测材料结构（不转换、不写缓存），供 worker 自主选择引擎/多模态路径。
+ */
+export async function analyzeMaterial(vaultRoot, materialRel, { timeoutMs = 60 * 1000 } = {}) {
+  const rel = String(materialRel ?? '').replace(/\\/g, '/')
+  if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
+  if (!isCacheableMaterial(rel)) throw new Error(`不是可转换材料：${rel}`)
+  const abs = path.resolve(vaultRoot, ...rel.split('/'))
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
+  const python = /\.pdf$/i.test(rel)
+    ? await findPdfRenderPython()
+    : (await findMaterialPython({ docs: false }) || await findMaterialPython({ docs: true }))
+  if (!python) throw new Error('未找到可用的 Python 环境（PDF 需要 PyMuPDF/fitz；EPUB/scroll 需要基础 Python 3）')
+  const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json', '--analyze']
+  const { stdout, stderr } = await run(python, args, { timeoutMs })
+  const resultLine = stdout.split(/\r?\n/).reverse().find((line) => line.startsWith('RESULT '))
+  if (!resultLine) throw new Error(`材料分析脚本没有返回结果：${(stderr || stdout).trim().slice(-400) || '空输出'}`)
+  let parsed
+  try { parsed = JSON.parse(resultLine.slice('RESULT '.length)) } catch (error) { throw new Error(`材料分析结果无法解析：${error.message}`) }
+  if (parsed?.status === 'failed' || parsed?.status === 'error') throw new Error(parsed.error || '材料分析失败')
+  return {
+    path: rel,
+    cache: findMaterialCache(vaultRoot, rel),
+    ...parsed,
+  }
+}
+
 /** 把多模态模型/子代理整理出的 Markdown 写入 temp 缓存，供后续摄入复用。 */
-export function saveMaterialMarkdown(vaultRoot, materialRel, markdown) {
+export function saveMaterialMarkdown(vaultRoot, materialRel, markdown, { append = false } = {}) {
   const rel = String(materialRel ?? '').replace(/\\/g, '/')
   if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
   const abs = path.resolve(vaultRoot, ...rel.split('/'))
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
-  const cache = writeMaterialMarkdown(vaultRoot, rel, markdown)
+  const cache = writeMaterialMarkdown(vaultRoot, rel, markdown, { append })
   if (!cache) throw new Error(`写入后没有找到缓存 markdown：${rel}`)
   return cache
 }

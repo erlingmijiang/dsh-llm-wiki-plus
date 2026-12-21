@@ -243,6 +243,67 @@ def render_pdf_pages(pdf, out_dir, pages_spec='', dpi=120, max_pages=60):
         doc.close()
 
 
+def analyze_material(mat):
+    """只读探测材料结构，供 worker 自主决定本地转换还是渲染页面走多模态。"""
+    low = mat.lower()
+    result = {'file': mat, 'status': 'ok'}
+    try:
+        if low.endswith('.pdf'):
+            import fitz
+            doc = fitz.open(mat)
+            try:
+                total = len(doc)
+                chars = 0
+                text_pages = 0
+                low_pages = 0
+                images = 0
+                for pno in range(total):
+                    page = doc[pno]
+                    try:
+                        text = page.get_text('text') or ''
+                    except Exception:
+                        text = ''
+                    length = len(text.strip())
+                    chars += length
+                    if length > 0:
+                        text_pages += 1
+                    if length < 40:
+                        low_pages += 1
+                    try:
+                        images += len(page.get_images(full=True))
+                    except Exception:
+                        pass
+                needs_vision = bool(total and (low_pages / max(total, 1) >= 0.3 or images >= max(3, total)))
+                result.update({
+                    'format': 'pdf', 'pageCount': total, 'textPages': text_pages,
+                    'lowTextPages': low_pages, 'imageCount': images, 'chars': chars,
+                    'encrypted': bool(getattr(doc, 'is_encrypted', False)),
+                    'needsVision': needs_vision,
+                    'recommended': 'worker' if needs_vision else 'local',
+                })
+            finally:
+                doc.close()
+        elif low.endswith('.scroll.html') or low.endswith('.epub'):
+            import zipfile
+            with zipfile.ZipFile(mat) as z:
+                names = [n for n in z.namelist() if not n.endswith('/')]
+                htmls = [n for n in names if os.path.splitext(n)[1].lower() in ('.xhtml', '.html', '.htm')]
+                images = [n for n in names if os.path.splitext(n)[1].lower() in IMAGE_EXTS]
+                has_article = 'article.md' in names
+                result.update({
+                    'format': 'scroll' if low.endswith('.scroll.html') else 'epub',
+                    'htmlFiles': len(htmls), 'imageCount': len(images),
+                    'hasArticle': has_article, 'chars': None,
+                    'needsVision': False, 'recommended': 'local',
+                    'notes': ['含图片：可提取 images/ 后按需用多模态阅读'] if images else [],
+                })
+        else:
+            result.update({'format': os.path.splitext(low)[1].lstrip('.') or 'unknown', 'needsVision': False, 'recommended': 'local'})
+    except Exception as exc:
+        result.update({'status': 'failed', 'error': str(exc)[:400]})
+    return result
+
+
 def write_pdf_fitz(pdf, md_path):
     import fitz
     doc = fitz.open(pdf)
@@ -420,6 +481,7 @@ def main():
     ap.add_argument('--engine', default='auto', choices=['auto', 'opendataloader', 'markitdown', 'pymupdf', 'fitz', 'ocr', 'rapidocr'],
                     help='转换引擎；auto 依次尝试 opendataloader → markitdown → pymupdf → rapidocr')
     ap.add_argument('--render-pages', action='store_true', help='把 PDF 页面渲染为 PNG 供多模态 Agent 阅读')
+    ap.add_argument('--analyze', action='store_true', help='只读探测材料结构（页数/文本层/图片/建议策略）')
     ap.add_argument('--pages', default='', help='渲染页码，如 1-3,5；缺省全部（受 --max-pages 限制）')
     ap.add_argument('--dpi', type=int, default=120)
     ap.add_argument('--max-pages', type=int, default=60)
@@ -428,6 +490,15 @@ def main():
     if args.limit:
         mats = mats[:args.limit]
     print('materials=%d workers=%d' % (len(mats), args.workers), flush=True)
+    if args.analyze:
+        for mat in mats:
+            result = analyze_material(mat)
+            if args.json:
+                print('RESULT ' + json.dumps(result, ensure_ascii=False), flush=True)
+            else:
+                print('%s %s' % (result.get('status'), os.path.basename(mat)), flush=True)
+        print('SUMMARY analyze=%d' % len(mats), flush=True)
+        return
     if args.render_pages:
         for mat in mats:
             t0 = time.time()

@@ -4,7 +4,7 @@
 // freshness 是独立展示维度（见 time.js 的 deriveFreshness），不写进 status。
 // 本模块只做机制，不做工具注册；index.js 由主控集成。
 
-import { listClaimShards, readJsonl, appendJsonl } from './store.js'
+import { getVaultState } from './vault-state.js'
 import { normalizeClaimTime, deriveFreshness, parseTime, CLAIM_FRESHNESS } from './time.js'
 import { recordChangeset } from './changesets.js'
 import { claimsVersionHash } from './version-state.js'
@@ -122,19 +122,10 @@ export async function verifyClaim(wiki, claimId, { evidence = [], note = null, a
     }
   }
 
-  // 找最新记录：分片内取最后一条同 id 记录（追加序，与 markVerified 一致），
-  // 跨分片按 asserted_at 取最新（与 allClaims 同口径）。
-  let found = null
-  let foundShard = null
-  for (const shard of listClaimShards(wiki.vaultRoot)) {
-    let last = null
-    await readJsonl(shard, (rec) => { if (rec.id === claimId) last = rec })
-    if (!last) continue
-    if (!found || String(last.t?.asserted_at) > String(found.t?.asserted_at)) {
-      found = last
-      foundShard = shard
-    }
-  }
+  // 从共享状态 O(1) 取最新记录与所在分片（与 allClaims 同口径）。
+  const state = getVaultState(wiki.vaultRoot)
+  await state.ensureClaimsLoaded()
+  const found = state.getClaim(claimId)
   if (!found) {
     const err = new Error('断言不存在：' + claimId)
     err.code = 'CLAIM_NOT_FOUND'
@@ -154,8 +145,8 @@ export async function verifyClaim(wiki, claimId, { evidence = [], note = null, a
     },
     verify_note: note,
   }
-  // 追加到最新记录所在分片：同 id 新记录承载更新，旧行原样保留。
-  appendJsonl(foundShard, updated)
+  // 追加到最新记录所在分片：同 id 新记录承载更新，旧行原样保留；状态 write-through。
+  state.writeClaim(updated, { file: state.getShardFile(claimId) })
 
   recordChangeset(wiki.vaultRoot, {
     actor,
@@ -164,7 +155,7 @@ export async function verifyClaim(wiki, claimId, { evidence = [], note = null, a
     claimOps: [{ op: 'verify', targetId: claimId, reason: note }],
     result: { claimId, lastVerifiedAt: nowIso, verifyAfter: updated.t.verify_after },
     state: {
-      claimsHash: claimsVersionHash(await wiki.allClaims()),
+      claimsHash: claimsVersionHash(state.allClaims()),
       ontologyVersion: ontology?.version ?? null,
     },
   })

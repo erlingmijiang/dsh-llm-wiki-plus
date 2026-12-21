@@ -8,13 +8,7 @@
 //   4. 每次真实执行都 recordChangeset（claimOps + state.claimsHash），可审计；
 //      零写入的重复执行不落新 changeset，保证幂等。
 
-import {
-  listClaimShards,
-  readJsonl,
-  appendJsonl,
-  readEntities,
-  writeEntities,
-} from './store.js'
+import { getVaultState } from './vault-state.js'
 import { deriveVisibility, parseTime, CLAIM_VISIBILITY } from './time.js'
 import { enqueue, readQueue, REVIEW_KINDS, REVIEW_SEVERITY } from './review-queue.js'
 import { recordChangeset } from './changesets.js'
@@ -269,17 +263,13 @@ export async function enqueueCompactProposals(wiki, proposals) {
 
 /** 在分片里找每个目标 id 的最新原始记录及其所在文件（单趟扫描）。 */
 async function locateLatestRecords(vaultRoot, targetIds) {
+  const state = getVaultState(vaultRoot)
+  await state.ensureClaimsLoaded()
   const wanted = new Set(targetIds)
   const latest = new Map() // id -> { file, rec }
-  for (const file of listClaimShards(vaultRoot)) {
-    await readJsonl(file, (rec) => {
-      if (!wanted.has(rec?.id)) return
-      const prev = latest.get(rec.id)
-      // 与 allClaims 同口径取 asserted_at 最新；同时间戳取文件内靠后者。
-      if (!prev || String(rec.t?.asserted_at) >= String(prev.rec.t?.asserted_at)) {
-        latest.set(rec.id, { file, rec })
-      }
-    })
+  for (const id of wanted) {
+    const rec = state.getClaim(id)
+    if (rec) latest.set(id, { file: state.getShardFile(id), rec })
   }
   return latest
 }
@@ -298,6 +288,8 @@ async function applyArchive(wiki, payload, actor, compactKind) {
   const claimOps = []
   const skippedClaims = []
   const missing = []
+  const state = getVaultState(wiki.vaultRoot)
+  await state.ensureClaimsLoaded()
   for (const id of targetIds) {
     const found = latest.get(id)
     if (!found) { missing.push(id); continue }
@@ -317,7 +309,7 @@ async function applyArchive(wiki, payload, actor, compactKind) {
       archived_reason: reason,
       t: { ...rec.t, asserted_at: nowIso },
     }
-    appendJsonl(found.file, updated)
+    state.writeClaim(updated, { file: found.file })
     claimOps.push({ op: 'archive', targetId: id, status: rec.status, fromVisibility: deriveVisibility(rec) })
   }
   const summary = {
@@ -341,7 +333,7 @@ async function applyArchive(wiki, payload, actor, compactKind) {
     claimOps,
     result: { archivedClaims: claimOps.length, skippedClaims, missing },
     state: {
-      claimsHash: claimsVersionHash(await wiki.allClaims()),
+      claimsHash: claimsVersionHash(state.allClaims()),
       ontologyVersion: wiki.readOntology()?.version ?? null,
     },
   })
@@ -357,7 +349,6 @@ async function applyArchive(wiki, payload, actor, compactKind) {
  */
 async function applyDormant(wiki, payload, actor) {
   const targetIds = [...new Set(payload.targetIds ?? [])]
-  const all = readEntities(wiki.vaultRoot)
   const claims = await wiki.allClaims()
   const activeClaims = claims.filter((c) => ACTIVE_STATUSES.includes(c.status))
   const nowIso = new Date().toISOString()
@@ -366,10 +357,11 @@ async function applyDormant(wiki, payload, actor) {
   const skippedEntities = []
   const missing = []
   let changed = false
+  const entities = wiki.entities()
+  const pendingEntities = []
   for (const id of targetIds) {
-    const idx = all.findIndex((e) => e.id === id)
-    if (idx < 0) { missing.push(id); continue }
-    const e = all[idx]
+    const e = entities[id]
+    if (!e) { missing.push(id); continue }
     if (e.archived || e.dormant || e.retired) {
       skippedEntities.push({ id, reason: '已有 archived/dormant/retired 标记（幂等跳过）' })
       continue
@@ -382,7 +374,7 @@ async function applyDormant(wiki, payload, actor) {
       skippedEntities.push({ id, reason: '执行时已有活入链，盘面漂移，跳过' })
       continue
     }
-    all[idx] = { ...e, dormant: true, archived: true, archived_at: nowIso, archived_reason: reason }
+    pendingEntities.push({ ...e, dormant: true, archived: true, archived_at: nowIso, archived_reason: reason })
     entityOps.push({ op: 'mark_dormant', targetId: id, canonical: e.canonical })
     changed = true
   }
@@ -400,7 +392,7 @@ async function applyDormant(wiki, payload, actor) {
     seq: null,
   }
   if (!changed) return summary
-  writeEntities(wiki.vaultRoot, all)
+  for (const entity of pendingEntities) wiki.upsertEntity(entity, { skipUniqueness: true })
   const changeset = recordChangeset(wiki.vaultRoot, {
     actor,
     intent: '压缩归档执行：dormant_entity',
@@ -425,6 +417,8 @@ async function applyDormant(wiki, payload, actor) {
  */
 async function applyMergeDuplicates(wiki, payload, actor) {
   const targetIds = [...new Set(payload.targetIds ?? [])]
+  const state = getVaultState(wiki.vaultRoot)
+  await state.ensureClaimsLoaded()
   const latest = await locateLatestRecords(wiki.vaultRoot, targetIds)
   const nowIso = new Date().toISOString()
   const reason = payload.reason ?? '合并重复断言'
@@ -470,12 +464,12 @@ async function applyMergeDuplicates(wiki, payload, actor) {
   const claimOps = []
   const keepChanged = mergedEv.length !== (keep.rec.ev ?? []).length || mergedConf !== keep.rec.conf
   if (keepChanged) {
-    appendJsonl(keep.file, {
+    state.writeClaim({
       ...keep.rec,
       ev: mergedEv,
       conf: mergedConf,
       t: { ...keep.rec.t, asserted_at: nowIso },
-    })
+    }, { file: keep.file })
     claimOps.push({
       op: 'merge_keep',
       targetId: keep.id,
@@ -491,13 +485,13 @@ async function applyMergeDuplicates(wiki, payload, actor) {
       skippedClaims.push({ id, reason: '已归档或状态变化（幂等跳过）' })
       continue
     }
-    appendJsonl(file, {
+    state.writeClaim({
       ...rec,
       visibility: CLAIM_VISIBILITY.ARCHIVED,
       archived_at: nowIso,
       archived_reason: reason,
       t: { ...rec.t, asserted_at: nowIso },
-    })
+    }, { file })
     archived++
     claimOps.push({ op: 'merge_archive', targetId: id, keepId: keep.id })
   }

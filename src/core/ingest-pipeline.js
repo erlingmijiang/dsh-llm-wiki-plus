@@ -441,19 +441,12 @@ export async function ingestSource(wiki, sourceRel, opts) {
     throw error
   }
   const written = []
+  const writtenClaims = []
   const reusedClaimIds = []
   const writeErrors = []
   const grounding = { exact: 0, fuzzy: 0, failed: 0, ambiguous: 0, unlocated: 0 }
-  // syncMode 去重索引（v0.1.25）：每次摄入一次性构建 active 断言 Map，
-  // 替代逐条全库扫描（万级断言库下约 10s/条的写入瓶颈根因）；写入后增量更新。
-  const dedupKey = (c) => `${c.s}\u0000${c.p}\u0000${JSON.stringify(c.o ?? null)}\u0000${JSON.stringify(c.q ?? null)}`
-  let activeDedup = null
-  if (opts.syncMode) {
-    activeDedup = new Map()
-    for (const old of await wiki.allClaims()) {
-      if (['asserted', 'contested'].includes(old.status)) activeDedup.set(dedupKey(old), old)
-    }
-  }
+  // syncMode 去重直接查共享增量状态（O(1)），写入后状态由 assertMany 自动 write-through。
+  if (opts.syncMode) await wiki.state().ensureClaimsLoaded()
   const externalAlignment = { enabled: typeof opts.alignmentBackend === 'function', used: false, error: null }
   let externallyAligned = null
   if (externalAlignment.enabled && consolidated.some((c) => (c.ev ?? []).some((e) => typeof e?.quote === 'string' && e.quote.trim()))) {
@@ -510,7 +503,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
       }
       if (opts.syncMode) {
         // 同一事实不重复建断言；只复用当前 active 记录，历史/退休记录不参与。
-        const existing = activeDedup.get(dedupKey(claim))
+        const existing = wiki.state().activeDedupFor(claim)
         if (existing) {
           reusedClaimIds.push(existing.id)
           ledgerAppend(vaultRoot, LEDGER_OPS.CLAIM_LINKED, {
@@ -522,9 +515,12 @@ export async function ingestSource(wiki, sourceRel, opts) {
           continue
         }
       }
-      const saved = await wiki.assert(claim)
+      // 单条走增量状态（O(1)），批级审计在循环外统一记录一次 claimsHash。
+      const result = await wiki.assertMany([claim], { audit: false })
+      if (result.errors.length) throw result.errors[0].error
+      const saved = result.claims[0]
       written.push(saved.id)
-      if (activeDedup) activeDedup.set(dedupKey(claim), { id: saved.id })
+      writtenClaims.push(saved)
       ledgerAppend(vaultRoot, LEDGER_OPS.CLAIM_LINKED, {
         src: sourceRel,
         claim: saved.id,
@@ -532,6 +528,25 @@ export async function ingestSource(wiki, sourceRel, opts) {
       })
     } catch (err) {
       writeErrors.push({ chunk: c._chunks?.[0] ?? c._chunk, err: err.message })
+    }
+  }
+  if (writtenClaims.length) {
+    try {
+      const [{ recordChangeset }, { claimsVersionHash }] = await Promise.all([
+        import('./changesets.js'),
+        import('./version-state.js'),
+      ])
+      const changeset = recordChangeset(vaultRoot, {
+        actor: 'agent:wiki.ingest',
+        intent: '摄入写入断言（已过本体闸门）',
+        status: 'applied',
+        claimOps: writtenClaims.map((claim) => ({ op: 'assert', claim: claim.id, supersedes: claim.supersedes })),
+        result: { claimIds: writtenClaims.map((claim) => claim.id), source: sourceRel },
+        state: { claimsHash: claimsVersionHash(wiki.state().allClaims()), ontologyVersion: wiki.readOntology()?.version ?? null },
+      })
+      for (const claim of writtenClaims) claim._changeset = { id: changeset.id, seq: changeset.seq }
+    } catch (error) {
+      for (const claim of writtenClaims) claim._changesetError = error.message
     }
   }
 

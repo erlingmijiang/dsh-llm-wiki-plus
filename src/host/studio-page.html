@@ -3110,7 +3110,8 @@ function renderSettings(){
   clear($('settings-error'))
   if(!saved){panel.append(node('div','card',state.settings.loading?'正在读取模型与设置…':'打开设置时加载'));return}
   if(state.settings.data.modelsError)$('settings-error').append(notice('模型列表读取失败：'+state.settings.data.modelsError+'。保存时会保留当前模型，除非你另选。','error'))
-  panel.append(settingCard('同时进行的摄入数','默认 1，最多 3；单文件与批量队列共享额度。',selectField('set-concurrency',[{value:1,label:'1（推荐）'},{value:2,label:'2'},{value:3,label:'3'}],saved.maxIngestConcurrency)))
+  panel.append(settingCard('同时进行的摄入数','默认 1，最多 3；单文件与批量队列共享全局额度。',selectField('set-concurrency',[{value:1,label:'1（推荐）'},{value:2,label:'2'},{value:3,label:'3'}],saved.maxIngestConcurrency)))
+  panel.append(settingCard('同一供应商并发上限','默认 1，最多 3；防止同 provider 争抢 TPM，不同供应商可并行。',selectField('set-provider-concurrency',[{value:1,label:'1（推荐）'},{value:2,label:'2'},{value:3,label:'3'}],saved.maxProviderConcurrency)))
   const ingestModelValue=saved.ingestModel?saved.ingestModel.provider+'::'+saved.ingestModel.model:''
   const ingestModelOptions=[{value:'',label:'DSH 默认（第一个可用 provider）'}].concat((state.settings.models||[]).map(m=>({value:m.provider+'::'+m.model,label:(m.providerName||m.provider)+' / '+(m.name||m.model)})))
   panel.append(settingCard('摄入备用默认模型','有会话时自动跟随会话实时模型，无需设置；本字段仅在无会话上下文（如 Studio 手动摄入）且未显式选模型时生效。单次显式传参最优先；多供应商并行时按批显式传不同模型。',selectField('set-ingest-model',ingestModelOptions,ingestModelValue)))
@@ -3148,7 +3149,7 @@ function settingsPayload(){
   const ingestModelRaw=$('set-ingest-model')?$('set-ingest-model').value:''
   const ingestModelSep=ingestModelRaw.indexOf('::')
   const ingestModel=ingestModelSep>0?{provider:ingestModelRaw.slice(0,ingestModelSep),model:ingestModelRaw.slice(ingestModelSep+2)}:null
-  return {maxIngestConcurrency:Number($('set-concurrency').value),ingestModel,reviewLimit:Number($('set-review-limit').value),searchOpenMode:$('set-open-mode').value,graphMaxNodes:Number($('set-graph-max').value),autoRenderAfterIngest:$('set-auto-render').checked,graphShowLabels:$('set-graph-labels').checked,watchNotes:$('set-watch-notes').checked,autoIngestOnSave:$('set-auto-ingest-save').checked,freshnessDefaults:{note:Number($('set-fresh-note').value),literature:Number($('set-fresh-literature').value),reflection:Number($('set-fresh-reflection').value)}}
+  return {maxIngestConcurrency:Number($('set-concurrency').value),maxProviderConcurrency:Number($('set-provider-concurrency').value),ingestModel,reviewLimit:Number($('set-review-limit').value),searchOpenMode:$('set-open-mode').value,graphMaxNodes:Number($('set-graph-max').value),autoRenderAfterIngest:$('set-auto-render').checked,graphShowLabels:$('set-graph-labels').checked,watchNotes:$('set-watch-notes').checked,autoIngestOnSave:$('set-auto-ingest-save').checked,freshnessDefaults:{note:Number($('set-fresh-note').value),literature:Number($('set-fresh-literature').value),reflection:Number($('set-fresh-reflection').value)}}
 }
 function bindSettingsAutoSave(){
   if(state.settings.autoBound)return

@@ -70,3 +70,18 @@ test('material-cache：多模态兜底写入缓存后复用，pages/images 不�
   assert.ok(listed.candidates.some((c) => c.path === 'notes/。lit/temp/paper.pdf/paper.md'))
   assert.ok(!listed.needsProcessing.some((n) => n.path === 'notes/。lit/temp/paper.pdf/pages/page-001.png'))
 })
+
+test('material-cache：writeMaterialMarkdown append 可分段追加并按主文件名复用', () => {
+  const vault = tmp('material-append')
+  openVault(vault, { autoInit: true })
+  const base = path.join(vault, 'notes', '。lit')
+  fs.mkdirSync(base, { recursive: true })
+  fs.writeFileSync(path.join(base, 'paper.pdf'), 'fake', 'utf8')
+  writeMaterialMarkdown(vault, 'notes/。lit/paper.pdf', '# 第一页\n内容一\n')
+  writeMaterialMarkdown(vault, 'notes/。lit/paper.pdf', '# 第二页\n内容二\n', { append: true })
+  const cache = findMaterialCache(vault, 'notes/。lit/paper.pdf')
+  const text = fs.readFileSync(cache.mdAbs, 'utf8')
+  assert.match(text, /第一页/)
+  assert.match(text, /第二页/)
+  assert.ok(text.indexOf('第一页') < text.indexOf('第二页'))
+})

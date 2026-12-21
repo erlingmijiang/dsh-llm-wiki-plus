@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoRenderAfterIngest: true,
   reviewLimit: 10,
   maxIngestConcurrency: 1,
+  maxProviderConcurrency: 1,
   watchNotes: true,
   autoIngestOnSave: false,
   // 摄入默认模型（v0.1.25）：{provider, model} 或 null（=DSH 默认）。
@@ -57,6 +58,7 @@ export function normalizeSettings(input = {}) {
     graphMaxNodes: s.graphMaxNodes,
     reviewLimit: s.reviewLimit,
     maxIngestConcurrency: s.maxIngestConcurrency,
+    maxProviderConcurrency: s.maxProviderConcurrency,
   }
   s.graphShowLabels = s.graphShowLabels !== false
   s.autoRenderAfterIngest = s.autoRenderAfterIngest !== false
@@ -65,6 +67,7 @@ export function normalizeSettings(input = {}) {
   s.graphMaxNodes = clampInt(s.graphMaxNodes, 50, 3000, 400)
   s.reviewLimit = clampInt(s.reviewLimit, 1, 100, 10)
   s.maxIngestConcurrency = clampInt(s.maxIngestConcurrency, 1, 3, 1)
+  s.maxProviderConcurrency = clampInt(s.maxProviderConcurrency, 1, 3, 1)
   // 模型必须按单次操作选择；不再保留插件级默认模型。
   delete s.defaultModel
   // 摄入默认模型：非法形状归一为 null（回落 DSH 默认），不报错。

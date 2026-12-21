@@ -63,8 +63,28 @@ export function claimShardPath(vaultRoot, claimId, isoTime) {
 
 /** 追加一行 JSONL（不会读旧文件；目录不存在则创建）。 */
 export function appendJsonl(filePath, record) {
+  appendJsonlRaw(filePath, record)
+  notifyFileMutation(filePath)
+}
+
+/** 内部使用：追加 JSONL 但不触发外部变更失效通知（供共享状态 write-through 使用）。 */
+export function appendJsonlRaw(filePath, record) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
   fs.appendFileSync(filePath, JSON.stringify(record) + '\n', 'utf8')
+}
+
+const fileMutationListeners = new Set()
+
+export function addFileMutationListener(listener) {
+  if (typeof listener !== 'function') return () => {}
+  fileMutationListeners.add(listener)
+  return () => fileMutationListeners.delete(listener)
+}
+
+function notifyFileMutation(filePath) {
+  for (const listener of fileMutationListeners) {
+    try { listener(filePath) } catch { /* 监听失败不影响写入 */ }
+  }
 }
 
 /** 流式读 JSONL（逐行回调），跳过空行。 */
@@ -106,20 +126,69 @@ export function listClaimShards(vaultRoot) {
   return out
 }
 
-/** 读 entities.jsonl（同步，全量；M0 规模够用）。 */
-export function readEntities(vaultRoot) {
+const entityCache = new Map()
+
+function normalizeEntityLines(vaultRoot) {
   const P = vaultPaths(vaultRoot)
   if (!fs.existsSync(P.entities)) return []
   const text = fs.readFileSync(P.entities, 'utf8')
-  return text.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
+  const latest = new Map()
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue
+    let entity
+    try { entity = JSON.parse(line) } catch { continue }
+    if (!entity?.id) continue
+    latest.set(entity.id, entity)
+  }
+  return [...latest.values()]
 }
 
-/** 以覆盖方式重写 entities.jsonl（M0 阶段：小库全量；后续改增量）。 */
+/** 读 entities.jsonl（同步；同 id 取最后一条记录，旧文件完全兼容）。 */
+export function readEntities(vaultRoot) {
+  const cached = entityCache.get(vaultRoot)
+  if (cached) {
+    try {
+      const stat = fs.statSync(vaultPaths(vaultRoot).entities)
+      if (stat.mtimeMs === cached.mtimeMs && stat.size === cached.size) return cached.list
+    } catch { /* 文件消失/读取失败时重新加载 */ }
+  }
+  const list = normalizeEntityLines(vaultRoot)
+  let stat = null
+  try { stat = fs.statSync(vaultPaths(vaultRoot).entities) } catch { /* 缺失按空 */ }
+  entityCache.set(vaultRoot, { list, mtimeMs: stat?.mtimeMs ?? null, size: stat?.size ?? null })
+  return list
+}
+
+/** 以覆盖方式重写 entities.jsonl（全量迁移/清理用；更新缓存）。 */
 export function writeEntities(vaultRoot, entities) {
   const P = vaultPaths(vaultRoot)
   fs.mkdirSync(path.dirname(P.entities), { recursive: true })
-  const body = entities.map((e) => JSON.stringify(e)).join('\n') + (entities.length ? '\n' : '')
+  const latest = new Map()
+  for (const entity of entities ?? []) if (entity?.id) latest.set(entity.id, entity)
+  const unique = [...latest.values()]
+  const body = unique.map((e) => JSON.stringify(e)).join('\n') + (unique.length ? '\n' : '')
   fs.writeFileSync(P.entities, body, 'utf8')
+  const stat = fs.statSync(P.entities)
+  entityCache.set(vaultRoot, { list: unique, mtimeMs: stat.mtimeMs, size: stat.size })
+  notifyFileMutation(P.entities)
+}
+
+/** 追加实体最新记录（同 id 更新 append，读取时同 id 取最新）。 */
+export function appendEntity(vaultRoot, entity) {
+  const P = vaultPaths(vaultRoot)
+  fs.mkdirSync(path.dirname(P.entities), { recursive: true })
+  fs.appendFileSync(P.entities, JSON.stringify(entity) + '\n', 'utf8')
+  const list = readEntities(vaultRoot)
+  const index = list.findIndex((item) => item.id === entity.id)
+  if (index >= 0) list[index] = entity
+  else list.push(entity)
+  const stat = fs.statSync(P.entities)
+  entityCache.set(vaultRoot, { list, mtimeMs: stat.mtimeMs, size: stat.size })
+  return entity
+}
+
+export function invalidateEntityCache(vaultRoot) {
+  entityCache.delete(vaultRoot)
 }
 
 /** 读取库级配置；不存在返回空对象。 */

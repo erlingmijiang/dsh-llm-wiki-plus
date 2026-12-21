@@ -301,12 +301,12 @@ export function saveIndex(vaultRoot, index) {
   fs.writeFileSync(p, JSON.stringify(index.toJSON()), 'utf8')
 }
 
-export function loadIndex(vaultRoot) {
+export function loadIndex(vaultRoot, { hydrate = true } = {}) {
   const p = searchIndexPath(vaultRoot)
   if (!fs.existsSync(p)) return new SearchIndex()
   const json = JSON.parse(fs.readFileSync(p, 'utf8'))
   const idx = SearchIndex.fromJSON(json)
   // v4：断言/实体搜索文档从真相现算（不落盘，永远与真相一致）
-  if (json?.v === 4) hydrateTruthDocs(vaultRoot, idx)
+  if (hydrate && json?.v === 4) hydrateTruthDocs(vaultRoot, idx)
   return idx
 }

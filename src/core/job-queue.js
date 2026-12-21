@@ -15,12 +15,19 @@ import { reconcileNotes } from './notes-watcher.js'
 const MAX_BATCHES = 30
 
 // ─── 全局摄入信号量 ────────────────────────────────────────────
-const GLOBAL = { active: 0, waiters: [], generation: 0 }
+const GLOBAL = { active: 0, activeByProvider: new Map(), waiters: [], generation: 0 }
 
-/** 在全局并发额度内执行 fn；limit 每次出队时重新读取。 */
-export function ingestSlot(limit, fn) {
+/** 在全局并发额度内执行 fn；limit 每次出队时重新读取。
+ *  可选 provider/providerLimit：同一供应商并发不超过 providerLimit，不同供应商互不阻塞。
+ *  不传 provider 时归 default 通道并沿用旧行为（providerLimit 默认等于全局 limit）。 */
+export function ingestSlot(limit, fn, { provider = null, providerLimit = null } = {}) {
   return new Promise((resolve, reject) => {
-    GLOBAL.waiters.push({ fn, resolve, reject, limit, generation: GLOBAL.generation })
+    const channel = provider ? String(provider) : 'default'
+    GLOBAL.waiters.push({
+      fn, resolve, reject, limit, channel,
+      providerLimit: provider ? Math.max(1, Math.min(3, Number(providerLimit) || 1)) : null,
+      generation: GLOBAL.generation,
+    })
     pump()
   })
 }
@@ -31,22 +38,39 @@ export function resetIngestSlots() {
   const waiters = GLOBAL.waiters.splice(0)
   for (const waiter of waiters) waiter.reject(new Error('摄入队列已被手动重置，请重试'))
   GLOBAL.active = 0
+  GLOBAL.activeByProvider.clear()
   pump()
 }
 
 function pump() {
   while (GLOBAL.waiters.length) {
-    const head = GLOBAL.waiters[0]
-    const limit = Math.max(1, Math.min(3, Number(head.limit) || 1))
-    if (GLOBAL.active >= limit) break
-    GLOBAL.waiters.shift()
+    // 找第一个当前可执行的等待项：总并发未满，且其供应商通道未满（避免队头阻塞）。
+    let picked = -1
+    for (let i = 0; i < GLOBAL.waiters.length; i += 1) {
+      const waiter = GLOBAL.waiters[i]
+      const limit = Math.max(1, Math.min(3, Number(waiter.limit) || 1))
+      if (GLOBAL.active >= limit) continue
+      const active = GLOBAL.activeByProvider.get(waiter.channel) ?? 0
+      const channelLimit = waiter.providerLimit ?? limit
+      if (active >= channelLimit) continue
+      picked = i
+      break
+    }
+    if (picked < 0) break
+    const head = GLOBAL.waiters.splice(picked, 1)[0]
     GLOBAL.active++
+    GLOBAL.activeByProvider.set(head.channel, (GLOBAL.activeByProvider.get(head.channel) ?? 0) + 1)
     const generation = head.generation
     Promise.resolve()
       .then(head.fn)
       .then(head.resolve, head.reject)
       .finally(() => {
-        if (generation === GLOBAL.generation) GLOBAL.active--
+        if (generation === GLOBAL.generation) {
+          GLOBAL.active--
+          const next = (GLOBAL.activeByProvider.get(head.channel) ?? 1) - 1
+          if (next > 0) GLOBAL.activeByProvider.set(head.channel, next)
+          else GLOBAL.activeByProvider.delete(head.channel)
+        }
         pump()
       })
   }
@@ -54,7 +78,19 @@ function pump() {
 
 /** 当前并发占用（给 UI 显示排队用）。 */
 export function ingestSlots() {
-  return { active: GLOBAL.active, waiting: GLOBAL.waiters.length }
+  const byProvider = {}
+  for (const [channel, active] of GLOBAL.activeByProvider.entries()) {
+    byProvider[channel] = { active, waiting: 0, limit: null }
+  }
+  for (const waiter of GLOBAL.waiters) {
+    if (!byProvider[waiter.channel]) byProvider[waiter.channel] = { active: 0, waiting: 0, limit: null }
+    byProvider[waiter.channel].waiting += 1
+    byProvider[waiter.channel].limit = waiter.providerLimit ?? Math.max(1, Math.min(3, Number(waiter.limit) || 1))
+  }
+  for (const [channel, active] of GLOBAL.activeByProvider.entries()) {
+    byProvider[channel].active = active
+  }
+  return { active: GLOBAL.active, waiting: GLOBAL.waiters.length, byProvider }
 }
 
 function countBy(items, status) {
@@ -76,6 +112,7 @@ export class IngestJobQueue {
     this.createLlm = createLlm
     this.shouldAutoRender = shouldAutoRender
     this.getLimit = typeof opts.getLimit === 'function' ? opts.getLimit : () => 1
+    this.getProviderLimit = typeof opts.getProviderLimit === 'function' ? opts.getProviderLimit : () => 1
     this.getAlignmentBackend = typeof opts.getAlignmentBackend === 'function' ? opts.getAlignmentBackend : () => null
     // 图片随笔记：由 Host 注入解析器（attachments 保存 + 模型能力判断）；缺省不影响纯文本摄入。
     this.getMedia = typeof opts.getMedia === 'function' ? opts.getMedia : null
@@ -190,6 +227,9 @@ export class IngestJobQueue {
       const cur = this.get(job.id)
       if (!cur || cur.status !== 'queued') return
       await this.execute(job)
+    }, {
+      provider: job.provider || null,
+      providerLimit: job.provider ? this.getProviderLimit(job.provider) : null,
     }).catch(() => { /* execute 内部已落状态 */ })
   }
 

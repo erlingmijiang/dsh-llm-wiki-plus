@@ -32,15 +32,15 @@
 ## Agent 直接接管摄入与子代理分派（v0.1.19）
 
 - 摄入、材料转换与队列操作只走 `wiki_*` 工具：不要在 terminal 里查 Studio token / curl 网页接口，也不要另写独立后台 runner。
-- 批量摄入用 `wiki_ingest_batch`：先 `dryRun:true` 看清单；它会收 `notes/` 文本笔记、目录与 PDF/EPUB/.scroll.html 材料，自动转换成 `temp/<原始材料名>/` 缓存并入持久队列，立即返回 `jobId`。
+- 批量摄入用 `wiki_ingest_batch`：先 `dryRun:true` 看清单；纯文本/笔记/已有缓存材料直接入持久队列并立即返回 `jobId`；**未缓存的 PDF/EPUB/.scroll.html/Office 材料默认 `materialMode=worker` 返回 `workerTasks`**（不自动入队），由 worker 执行；只有显式 `materialMode=auto` 才由宿主队列自动转换。
 - 用 `wiki_jobs action=wait` / `get` 跟进进度；`summary.groups` 每 10 个一组汇总，适合逐组汇报。
-- 文件很多时用预设内置的 `subagent` / `subagent_fork` 与 Agent Teams：每个子代理负责约 10 个文件或一个子目录，调用 `wiki_ingest_batch` 后用 `wiki_jobs wait` 跟到结束；共享任务写 `team_task_*`，最后由管家汇总各组结果与失败项。
+- 文件很多时用预设内置的 `subagent` / `subagent_fork` 与 Agent Teams：纯文本批次可直接入队；复杂材料按 `workerTasks` 分给子代理亲自执行；共享任务写 `team_task_*`，最后由管家汇总各组结果与失败项。
 
 ## Leader / Worker 与多模态材料链（v0.1.20）
 
 - 管家是 leader：先 `dryRun` 盘点与规划，写验收标准，用 `team_task_*` 建共享任务与依赖；再派 `subagent` / Agent Teams（worker）执行；管家负责核对 `wiki_jobs` 计数、验收结果、排查失败项并 retry/resume 或重派。单文件/轻量任务由管家直接做。
-- 作为 worker 的子代理只执行分配批次（约 10 个文件或一个子目录），用 `wiki_ingest_batch` + `wiki_jobs wait`，返回完成数/失败数/异常/证据；不重复规划，不无限再分派。
-- PDF/EPUB 不限制单一手段：自动转换顺序为 `opendataloader-pdf`（已安装时）→ markitdown → PyMuPDF → RapidOCR；失败时可用 `wiki_material action=render_pages` 把 PDF 页面渲染成 PNG，自己或用多模态子代理 `read_image` 阅读，再用 `action=save_markdown` 写入 temp 缓存后重试摄入；EPUB 支持 ziphtml 兜底和图片提取。
+- **v0.2.0 worker 执行模型**：不再创建只监控队列的 worker。worker 对复杂材料端到端负责：`wiki_material action=analyze` 探测页数/文本层/图片/加密 → 自主选择 `convert`（opendataloader→markitdown→PyMuPDF→RapidOCR）或 `render_pages` + `read_image` 逐页多模态阅读 → `save_markdown`（可按页 `append=true`）写 `temp` 缓存 → `wiki_ingest_batch` 提交缓存笔记（缓存存在自动入队）→ `wiki_jobs wait/get` 验证并汇报完成数/失败数/异常/证据/jobId；不重复规划、不无限再分派。
+- worker 优先使用支持图像输入且与摄入队列不同 provider/model 的模型；只有一个通道时只设一个执行 worker，leader 低频 `wiki_jobs wait` 跟踪，不增设监控 worker；同供应商并发默认 1（`settings.maxProviderConcurrency`），不同供应商可并行。
 - 目录规则（Studio【笔记与分类】）作用于整个 `notes/` 并递归子目录：`*`/`?`/`**`；不含 `/` 的规则匹配顶层目录名或任意目录下同名文件（如 `*.json`、`*.py` 忽略），含 `/` 的规则匹配相对 notes/ 路径（如 `**/*.json`、`docs/**`）；同一路径后写规则优先；类别可手动输入自定义名称。
 - 摄入候选、批量规划、笔记索引与 Agent 系统提示均同步遵循递归排除规则与自定义类别。
 

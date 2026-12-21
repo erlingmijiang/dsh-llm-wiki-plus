@@ -13,14 +13,8 @@ import { detectConflicts } from './conflict.js'
 export async function afterWrite(wiki, claim) {
   const actions = []
   // 查重：同主语同谓词同宾语 → 可能是重复
-  const all = await wiki.allClaims()
-  const duplicates = all.filter((c) =>
-    c.id !== claim.id &&
-    c.s === claim.s &&
-    c.p === claim.p &&
-    JSON.stringify(c.o) === JSON.stringify(claim.o) &&
-    c.status === 'asserted'
-  )
+  const duplicates = wiki.findActiveDuplicates(claim)
+    .filter((c) => JSON.stringify(c.o) === JSON.stringify(claim.o) && c.status === 'asserted')
   if (duplicates.length) {
     actions.push({
       type: 'duplicate',
@@ -45,12 +39,15 @@ export async function afterWrite(wiki, claim) {
 export async function afterIngest(wiki, ingestResult) {
   const actions = []
   if (ingestResult.status !== 'ok') return { actions, summary: '摄入未成功，跳过' }
-  // 渲染：M3 简化，全量渲染（后续改增量）
-  const renderRes = await wiki.renderAll()
+  // 渲染：首次/重启回退一次全量，之后只重写脏实体页（增量）。
+  const renderRes = await wiki.renderDirty()
   actions.push({ type: 'render', pages: renderRes.pages })
-  const idxRes = await wiki.rebuildIndex()
+  // 搜索索引：增量更新受影响页面；首次全量回退由 renderAll 路径触发全量重建。
+  const idxRes = Array.isArray(renderRes.files)
+    ? wiki.updateSearchIndexPages(renderRes.files)
+    : await wiki.rebuildIndex()
   actions.push({ type: 'reindex', docs: idxRes.docs })
-  return { actions, summary: `摄入后：渲染 ${renderRes.pages} 页，索引 ${idxRes.docs} 文档` }
+  return { actions, summary: `摄入后：渲染 ${renderRes.pages} 页，索引 ${idxRes.docs ?? idxRes.updated ?? 0} 文档` }
 }
 
 /** 钩子 3：会话结束。
