@@ -30,6 +30,16 @@ function textAnswer(text) {
   ]
 }
 
+function textWithFinish(text, kind) {
+  return [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text },
+    { type: 'block-end', index: 0, block: { type: 'text', text } },
+    { type: 'usage', usage: { inputTokens: 100, outputTokens: 20 } },
+    { type: 'finish', reason: { kind } },
+  ]
+}
+
 const JSONL = '{"s":"过拟合","p":"related_to","o":"泛化能力","conf":0.9,"ev":[{"src":"notes/x.md","loc":"chunk:0","quote":"过拟合指模型在训练集上表现过好。"}]}'
 
 function scriptedCtx(steps, { withModelInfo = true } = {}) {
@@ -208,4 +218,45 @@ test('取消 signal：预取消直接拒绝，流中取消抛 SYNC_CANCELLED 且
     (error) => error.code === 'SYNC_CANCELLED',
   )
   assert.equal(iteratorClosed, true, '取消时必须释放底层流迭代器')
+})
+
+test('输出截断（max-tokens）：抽取拒绝不完整输出并标记失败，不重试', async () => {
+  const truncated = JSONL + '\n{"s":"不完整断言","p":"related_to","o":'
+  const { ctx, calls } = scriptedCtx([textWithFinish(truncated, 'max-tokens')])
+  const llm = makeIngestLlm(ctx)
+  await assert.rejects(
+    () => llm({ phase: 'extract', source: SOURCE, chunk: CHUNK, outline: '', classes: [] }),
+    (error) => {
+      assert.equal(error.code, 'LLM_OUTPUT_TRUNCATED')
+      assert.match(error.message, /输出被截断/)
+      assert.match(error.message, /max-tokens/)
+      assert.match(error.message, /阶段 extract/)
+      return true
+    },
+  )
+  assert.equal(calls.length, 1, '截断后不得自动重试')
+})
+
+test('输出截断：大纲与压缩阶段同样拒绝且不重试', async () => {
+  const outline = scriptedCtx([textWithFinish('半截大纲', 'max-tokens')])
+  await assert.rejects(
+    () => makeIngestLlm(outline.ctx)({ phase: 'outline', source: SOURCE }),
+    (error) => {
+      assert.equal(error.code, 'LLM_OUTPUT_TRUNCATED')
+      assert.match(error.message, /阶段 outline/)
+      return true
+    },
+  )
+  assert.equal(outline.calls.length, 1)
+
+  const consolidate = scriptedCtx([textWithFinish('{"claims":[{"s":"A","p":"related_to","o":"B"},{"s":"A","p":', 'length')])
+  await assert.rejects(
+    () => makeIngestLlm(consolidate.ctx)({ phase: 'consolidate', source: SOURCE, priorClaims: [] }),
+    (error) => {
+      assert.equal(error.code, 'LLM_OUTPUT_TRUNCATED')
+      assert.match(error.message, /阶段 consolidate/)
+      return true
+    },
+  )
+  assert.equal(consolidate.calls.length, 1)
 })

@@ -414,6 +414,8 @@ export async function ingestSource(wiki, sourceRel, opts) {
         success: false,
         error: err.message,
       })
+      // 输出被截断属于模型输出不完整，不能静默回退并标记成功，必须显式失败。
+      if (err?.code === 'LLM_OUTPUT_TRUNCATED') throw err
       // 压缩失败不阻断摄入：退回确定性合并版
     }
   }

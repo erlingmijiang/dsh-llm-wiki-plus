@@ -16,6 +16,25 @@ const STREAM_TIMEOUT_MS = 180000
 const DEFAULT_EXTRACT_MAX_TOKENS = 8192
 const MAX_RETRY_MAX_TOKENS = 16384
 const REPAIR_INPUT_LIMIT = 2000
+// 输出中断检测：DSH 流结束原因里表示「输出被截断」的取值（不同 provider 命名不同）。
+const TRUNCATED_FINISH_REASONS = new Set(['max-tokens', 'max_tokens', 'max-output-tokens', 'length'])
+
+/** finish_reason 是否说明模型输出被截断（未完整生成）。 */
+export function isTruncatedFinishReason(reason) {
+  return TRUNCATED_FINISH_REASONS.has(String(reason ?? '').toLowerCase())
+}
+
+function truncationError(phase, result, attempts = 1) {
+  const finish = result?.finishReason ?? result?.diagnostics?.finishReason ?? 'unknown'
+  const maxTokens = result?.diagnostics?.maxTokens ?? null
+  const error = new Error(
+    `LLM 输出被截断（finish=${finish}${maxTokens ? `，maxTokens=${maxTokens}` : ''}，阶段 ${phase}）：`
+    + '不完整输出已拒绝，未写入知识库。请换用输出预算更大的模型或减小分块后重试',
+  )
+  error.code = 'LLM_OUTPUT_TRUNCATED'
+  error.diagnostics = { ...(result?.diagnostics ?? {}), finishReason: finish, attempts }
+  return error
+}
 
 /** 低推理强度优先级：抽取是格式化任务，不需要长推理，避免把预算烧在思考上。 */
 const EFFORT_PREFERENCE = ['minimal', 'none', 'low', 'medium', 'high']
@@ -66,6 +85,7 @@ export function makeIngestLlm(ctx, opts = {}) {
 
     if (phase === 'outline') {
       const result = await stream(buildMessages({ phase, source, profile }), 4096, effort)
+      if (isTruncatedFinishReason(result.finishReason)) throw truncationError('outline', result)
       return {
         outline: result.text.trim(),
         promptTokens: result.promptTokens,
@@ -77,6 +97,7 @@ export function makeIngestLlm(ctx, opts = {}) {
 
     if (phase === 'consolidate') {
       const first = await stream(buildMessages({ phase, source, priorClaims, outline, profile }), baseExtractTokens, effort)
+      if (isTruncatedFinishReason(first.finishReason)) throw truncationError('consolidate', first)
       const parsed = firstParsedConsolidate(first.text)
       return {
         claims: parsed?.claims ?? [],
@@ -101,6 +122,10 @@ export function makeIngestLlm(ctx, opts = {}) {
     let last = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), baseExtractTokens, effort))
     throwIfAborted(signal)
     attempts++
+    // 只推理没有文本答案时走既有「加大预算重试」路径；一旦有文本回答却被截断，立即判失败不重试。
+    if (isTruncatedFinishReason(last.finishReason) && (last.text.trim() || !(last.reasoningChars > 0))) {
+      throw truncationError('extract', last, attempts)
+    }
     let detection = detectClaimsOutput(last.text, source)
 
     if (!last.text.trim() && last.reasoningChars > 0) {
@@ -110,6 +135,9 @@ export function makeIngestLlm(ctx, opts = {}) {
       throwIfAborted(signal)
       attempts++
       last = retry
+      if (isTruncatedFinishReason(last.finishReason) && (last.text.trim() || !(last.reasoningChars > 0))) {
+        throw truncationError('extract', last, attempts)
+      }
       detection = detectClaimsOutput(last.text, source)
       if (!last.text.trim()) {
         const error = new Error(
@@ -128,6 +156,9 @@ export function makeIngestLlm(ctx, opts = {}) {
       const repair = tally(await stream(buildRepairMessages({ source, chunk, previous: last.text, images: media, profile }), baseExtractTokens, effort))
       throwIfAborted(signal)
       attempts++
+      if (isTruncatedFinishReason(repair.finishReason) && (repair.text.trim() || !(repair.reasoningChars > 0))) {
+        throw truncationError('extract', repair, attempts)
+      }
       const repaired = detectClaimsOutput(repair.text, source)
       if (repaired.claims.length > 0 || repaired.declaredEmpty) {
         last = repair
