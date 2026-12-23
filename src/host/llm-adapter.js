@@ -12,7 +12,9 @@
 // 现在 streamOnce 对瞬时错误自动重试最多 3 次：网络类退避 5/15/30s，
 // 限流/配额/5xx 类 4 倍退避；余额不足/认证/取消等永久错误不重试。
 
-const STREAM_TIMEOUT_MS = 180000
+// 2026-12-23：本地模型生成慢，180s 会在正常长块上误超时；默认放宽到 10 分钟。
+// 可用 opts.streamTimeoutMs 或环境变量 WIKI_INGEST_STREAM_TIMEOUT_MS 覆盖。
+const DEFAULT_STREAM_TIMEOUT_MS = 600000
 const DEFAULT_EXTRACT_MAX_TOKENS = 8192
 const MAX_RETRY_MAX_TOKENS = 16384
 const REPAIR_INPUT_LIMIT = 2000
@@ -39,12 +41,18 @@ function truncationError(phase, result, attempts = 1) {
 /** 低推理强度优先级：抽取是格式化任务，不需要长推理，避免把预算烧在思考上。 */
 const EFFORT_PREFERENCE = ['minimal', 'none', 'low', 'medium', 'high']
 
+function normalizeStreamTimeoutMs(value, fallback = DEFAULT_STREAM_TIMEOUT_MS) {
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 1000 ? Math.round(n) : fallback
+}
+
 /**
  * 创建一个摄入用 llm 函数。
  * @param ctx   Host cordis 上下文（inject: ['llm']）
  * @param opts.model   {provider, model}，不给则用 DSH 默认
  * @param opts.reasoningEffort 强制推理强度（默认按模型能力自动选最低档）
  * @param opts.maxTokens 抽取阶段的基础预算（默认 8192）
+ * @param opts.streamTimeoutMs 单次 LLM 调用的超时（默认 10 分钟；也可用环境变量 WIKI_INGEST_STREAM_TIMEOUT_MS）
  * @param opts.purpose 调用目的（日志用）
  */
 export function makeIngestLlm(ctx, opts = {}) {
@@ -53,34 +61,41 @@ export function makeIngestLlm(ctx, opts = {}) {
   }
   const purpose = opts.purpose ?? 'wiki-ingest'
   const baseExtractTokens = normalizeBudget(opts.maxTokens, DEFAULT_EXTRACT_MAX_TOKENS)
+  const envTimeoutMs = normalizeStreamTimeoutMs(process.env.WIKI_INGEST_STREAM_TIMEOUT_MS)
+  const streamTimeoutMs = normalizeStreamTimeoutMs(opts.streamTimeoutMs, envTimeoutMs)
   const profile = opts.profile ?? null
   const signal = opts.signal ?? null
   const effortCache = new Map()
 
-  async function effortFor(provider, model) {
+  async function effortFor(provider, model, phase) {
     if (opts.reasoningEffort) return opts.reasoningEffort
     const key = `${provider}::${model}`
-    if (effortCache.has(key)) return effortCache.get(key)
-    let effort
-    try {
-      const info = await ctx.llm.resolveModelInfo?.(provider, model)
-      effort = pickLowestEffort(info?.reasoning?.efforts)
-    } catch {
-      // 拿不到能力信息就不传 effort，交给 provider 默认值，避免请求被拒。
-      effort = undefined
+    let entry = effortCache.get(key)
+    if (!entry) {
+      let efforts = []
+      try {
+        const info = await ctx.llm.resolveModelInfo?.(provider, model)
+        efforts = Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts : []
+      } catch {
+        // 拿不到能力信息就不传 effort，交给 provider 默认值，避免请求被拒。
+        efforts = []
+      }
+      entry = { efforts, lowest: pickLowestEffort(efforts) }
+      effortCache.set(key, entry)
     }
-    effortCache.set(key, effort)
-    return effort
+    // 抽取是格式化任务：模型声明支持 off 时必须明确关闭长思考，避免思考把输出预算烧光。
+    if (phase === 'extract' && entry.efforts.some((e) => String(e?.id ?? '').toLowerCase() === 'off')) return 'off'
+    return entry.lowest
   }
 
   return async function llm({ phase, source, chunk, outline, priorClaims, classes, images }) {
     throwIfAborted(signal)
     const provider = opts.model?.provider ?? await defaultProvider(ctx)
     const model = opts.model?.model ?? await defaultModel(ctx, provider)
-    const effort = await effortFor(provider, model)
+    const effort = await effortFor(provider, model, phase)
     const media = normalizeImages(images)
     const stream = (messages, maxTokens, reasoningEffort) => streamOnce(ctx, {
-      provider, model, messages, maxTokens, reasoningEffort, purpose, signal,
+      provider, model, messages, maxTokens, reasoningEffort, purpose, signal, timeoutMs: streamTimeoutMs,
     })
 
     if (phase === 'outline') {
@@ -223,7 +238,7 @@ async function streamOnce(ctx, args) {
 }
 
 /** 固定格式的一次流式调用，收集文本、推理量、结束原因与诊断。 */
-async function streamOnceRaw(ctx, { provider, model, messages, maxTokens, reasoningEffort, purpose, signal }) {
+async function streamOnceRaw(ctx, { provider, model, messages, maxTokens, reasoningEffort, purpose, signal, timeoutMs }) {
   const request = { provider, model, messages, purpose }
   if (Number.isFinite(maxTokens) && maxTokens > 0) request.maxTokens = maxTokens
   if (reasoningEffort) request.reasoningEffort = reasoningEffort
@@ -240,8 +255,9 @@ async function streamOnceRaw(ctx, { provider, model, messages, maxTokens, reason
   let abortListener = null
   let abortReject = null
   let abortPromise = null
+  const effectiveTimeoutMs = normalizeStreamTimeoutMs(timeoutMs)
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`LLM 调用超时（${STREAM_TIMEOUT_MS / 1000}s）；已释放摄入队列，请检查模型 provider 或稍后重试`)), STREAM_TIMEOUT_MS)
+    timer = setTimeout(() => reject(new Error(`LLM 调用超时（${effectiveTimeoutMs / 1000}s）；已释放摄入队列，请检查模型 provider 或稍后重试`)), effectiveTimeoutMs)
   })
   if (signal) {
     abortPromise = new Promise((_, reject) => { abortReject = reject })

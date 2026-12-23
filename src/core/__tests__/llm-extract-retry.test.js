@@ -260,3 +260,18 @@ test('输出截断：大纲与压缩阶段同样拒绝且不重试', async () =>
   )
   assert.equal(consolidate.calls.length, 1)
 })
+
+test('抽取阶段：模型声明支持 off 时优先关闭长思考，其他阶段仍选最低档', async () => {
+  const { ctx, calls } = scriptedCtx([textAnswer(JSONL), textAnswer('大纲')])
+  ctx.llm.resolveModelInfo = async () => ({
+    provider: 'p',
+    model: 'm',
+    name: 'M',
+    reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] },
+  })
+  const llm = makeIngestLlm(ctx)
+  await llm({ phase: 'extract', source: SOURCE, chunk: CHUNK, outline: '', classes: [] })
+  assert.equal(calls[0].reasoningEffort, 'off')
+  await llm({ phase: 'outline', source: SOURCE })
+  assert.equal(calls[1].reasoningEffort, 'low')
+})
