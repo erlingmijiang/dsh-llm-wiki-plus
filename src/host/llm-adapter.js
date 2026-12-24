@@ -17,6 +17,7 @@
 const DEFAULT_STREAM_TIMEOUT_MS = 600000
 const DEFAULT_EXTRACT_MAX_TOKENS = 8192
 const MAX_RETRY_MAX_TOKENS = 16384
+const MAX_REQUEST_MAX_TOKENS = 1048576
 const REPAIR_INPUT_LIMIT = 2000
 // 输出中断检测：DSH 流结束原因里表示「输出被截断」的取值（不同 provider 命名不同）。
 const TRUNCATED_FINISH_REASONS = new Set(['max-tokens', 'max_tokens', 'max-output-tokens', 'length'])
@@ -51,7 +52,7 @@ function normalizeStreamTimeoutMs(value, fallback = DEFAULT_STREAM_TIMEOUT_MS) {
  * @param ctx   Host cordis 上下文（inject: ['llm']）
  * @param opts.model   {provider, model}，不给则用 DSH 默认
  * @param opts.reasoningEffort 强制推理强度（默认按模型能力自动选最低档）
- * @param opts.maxTokens 抽取阶段的基础预算（默认 8192）
+ * @param opts.maxTokens 抽取/压缩阶段预算覆盖（默认取模型声明的 defaultMaxTokens，无声明时 8192）
  * @param opts.streamTimeoutMs 单次 LLM 调用的超时（默认 10 分钟；也可用环境变量 WIKI_INGEST_STREAM_TIMEOUT_MS）
  * @param opts.purpose 调用目的（日志用）
  */
@@ -60,32 +61,44 @@ export function makeIngestLlm(ctx, opts = {}) {
     throw new Error('ctx.llm 不可用：请在 inject 里声明 llm')
   }
   const purpose = opts.purpose ?? 'wiki-ingest'
-  const baseExtractTokens = normalizeBudget(opts.maxTokens, DEFAULT_EXTRACT_MAX_TOKENS)
+  const explicitBudget = opts.maxTokens === undefined || opts.maxTokens === null
+    ? null
+    : normalizeBudget(opts.maxTokens, DEFAULT_EXTRACT_MAX_TOKENS)
   const envTimeoutMs = normalizeStreamTimeoutMs(process.env.WIKI_INGEST_STREAM_TIMEOUT_MS)
   const streamTimeoutMs = normalizeStreamTimeoutMs(opts.streamTimeoutMs, envTimeoutMs)
   const profile = opts.profile ?? null
   const signal = opts.signal ?? null
-  const effortCache = new Map()
+  const modelInfoCache = new Map()
+
+  async function modelInfoFor(provider, model) {
+    const key = `${provider}::${model}`
+    if (modelInfoCache.has(key)) return modelInfoCache.get(key)
+    let info = null
+    try {
+      info = await ctx.llm.resolveModelInfo?.(provider, model) ?? null
+    } catch {
+      info = null
+    }
+    modelInfoCache.set(key, info)
+    return info
+  }
+
+  async function budgetFor(provider, model) {
+    if (explicitBudget !== null) return explicitBudget
+    const info = await modelInfoFor(provider, model)
+    const cap = Number(info?.defaultMaxTokens)
+    if (Number.isFinite(cap) && cap >= 1024) return normalizeBudget(cap, DEFAULT_EXTRACT_MAX_TOKENS)
+    return DEFAULT_EXTRACT_MAX_TOKENS
+  }
 
   async function effortFor(provider, model, phase) {
     if (opts.reasoningEffort) return opts.reasoningEffort
-    const key = `${provider}::${model}`
-    let entry = effortCache.get(key)
-    if (!entry) {
-      let efforts = []
-      try {
-        const info = await ctx.llm.resolveModelInfo?.(provider, model)
-        efforts = Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts : []
-      } catch {
-        // 拿不到能力信息就不传 effort，交给 provider 默认值，避免请求被拒。
-        efforts = []
-      }
-      entry = { efforts, lowest: pickLowestEffort(efforts) }
-      effortCache.set(key, entry)
-    }
+    const info = await modelInfoFor(provider, model)
+    const efforts = Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts : []
     // 抽取是格式化任务：模型声明支持 off 时必须明确关闭长思考，避免思考把输出预算烧光。
-    if (phase === 'extract' && entry.efforts.some((e) => String(e?.id ?? '').toLowerCase() === 'off')) return 'off'
-    return entry.lowest
+    if (phase === 'extract' && efforts.some((e) => String(e?.id ?? '').toLowerCase() === 'off')) return 'off'
+    // 拿不到能力信息就不传 effort，交给 provider 默认值，避免请求被拒。
+    return pickLowestEffort(efforts)
   }
 
   return async function llm({ phase, source, chunk, outline, priorClaims, classes, images }) {
@@ -93,6 +106,7 @@ export function makeIngestLlm(ctx, opts = {}) {
     const provider = opts.model?.provider ?? await defaultProvider(ctx)
     const model = opts.model?.model ?? await defaultModel(ctx, provider)
     const effort = await effortFor(provider, model, phase)
+    const requestBudget = await budgetFor(provider, model)
     const media = normalizeImages(images)
     const stream = (messages, maxTokens, reasoningEffort) => streamOnce(ctx, {
       provider, model, messages, maxTokens, reasoningEffort, purpose, signal, timeoutMs: streamTimeoutMs,
@@ -111,7 +125,7 @@ export function makeIngestLlm(ctx, opts = {}) {
     }
 
     if (phase === 'consolidate') {
-      const first = await stream(buildMessages({ phase, source, priorClaims, outline, profile }), baseExtractTokens, effort)
+      const first = await stream(buildMessages({ phase, source, priorClaims, outline, profile }), requestBudget, effort)
       if (isTruncatedFinishReason(first.finishReason)) throw truncationError('consolidate', first)
       const parsed = firstParsedConsolidate(first.text)
       return {
@@ -134,7 +148,7 @@ export function makeIngestLlm(ctx, opts = {}) {
       totalCompletionTokens += result.completionTokens ?? 0
       return result
     }
-    let last = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), baseExtractTokens, effort))
+    let last = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), requestBudget, effort))
     throwIfAborted(signal)
     attempts++
     // 只推理没有文本答案时走既有「加大预算重试」路径；一旦有文本回答却被截断，立即判失败不重试。
@@ -145,7 +159,9 @@ export function makeIngestLlm(ctx, opts = {}) {
 
     if (!last.text.trim() && last.reasoningChars > 0) {
       // 预算被推理吃光：加大预算再试一次（推理强度已是最低档，这里只加钱）。
-      const retryBudget = Math.min(MAX_RETRY_MAX_TOKENS, Math.max(baseExtractTokens * 2, baseExtractTokens + 4096))
+      const retryBudget = requestBudget >= MAX_RETRY_MAX_TOKENS
+        ? requestBudget
+        : Math.min(MAX_RETRY_MAX_TOKENS, Math.max(requestBudget * 2, requestBudget + 4096))
       const retry = tally(await stream(buildMessages({ phase, source, chunk, outline, priorClaims, classes, images: media, profile }), retryBudget, effort))
       throwIfAborted(signal)
       attempts++
@@ -157,7 +173,7 @@ export function makeIngestLlm(ctx, opts = {}) {
       if (!last.text.trim()) {
         const error = new Error(
           `模型只输出推理内容、没有给出答案（推理 ${last.reasoningChars} 字，finish=${last.finishReason}，`
-          + `预算 ${baseExtractTokens}→${retryBudget} tokens）。已自动加大预算重试 1 次仍失败：`
+          + `预算 ${requestBudget}→${retryBudget} tokens）。已自动加大预算重试 1 次仍失败：`
           + '请换用非推理模型，或在模型设置里降低推理强度后重试。'
         )
         error.code = 'LLM_NO_ANSWER'
@@ -168,7 +184,7 @@ export function makeIngestLlm(ctx, opts = {}) {
 
     if (detection.claims.length === 0 && !detection.declaredEmpty && last.text.trim()) {
       // 有文字但没有可解析断言（散文/表格/坏 JSON）：带着「原文 + 上一次输出」再修一次。
-      const repair = tally(await stream(buildRepairMessages({ source, chunk, previous: last.text, images: media, profile }), baseExtractTokens, effort))
+      const repair = tally(await stream(buildRepairMessages({ source, chunk, previous: last.text, images: media, profile }), requestBudget, effort))
       throwIfAborted(signal)
       attempts++
       if (isTruncatedFinishReason(repair.finishReason) && (repair.text.trim() || !(repair.reasoningChars > 0))) {
@@ -324,7 +340,7 @@ async function streamOnceRaw(ctx, { provider, model, messages, maxTokens, reason
 function normalizeBudget(value, fallback) {
   const n = Number(value)
   if (!Number.isFinite(n) || n <= 0) return fallback
-  return Math.min(MAX_RETRY_MAX_TOKENS, Math.max(1024, Math.round(n)))
+  return Math.min(MAX_REQUEST_MAX_TOKENS, Math.max(1024, Math.round(n)))
 }
 
 /** 从模型声明的推理档位里挑最低的一档；模型没声明就不传。 */

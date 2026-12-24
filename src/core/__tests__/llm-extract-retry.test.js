@@ -275,3 +275,23 @@ test('抽取阶段：模型声明支持 off 时优先关闭长思考，其他阶
   await llm({ phase: 'outline', source: SOURCE })
   assert.equal(calls[1].reasoningEffort, 'low')
 })
+
+test('请求预算：默认采用模型声明的 defaultMaxTokens（抽取/压缩）', async () => {
+  const { ctx, calls } = scriptedCtx([
+    textAnswer(JSONL),
+    textAnswer('{"claims":[],"digest":"摘要"}'),
+  ])
+  ctx.llm.resolveModelInfo = async () => ({
+    provider: 'p',
+    model: 'm',
+    name: 'M',
+    defaultMaxTokens: 128000,
+    reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] },
+  })
+  const llm = makeIngestLlm(ctx)
+  await llm({ phase: 'extract', source: SOURCE, chunk: CHUNK, outline: '', classes: [] })
+  await llm({ phase: 'consolidate', source: SOURCE, priorClaims: [] })
+  assert.equal(calls[0].maxTokens, 128000)
+  assert.equal(calls[1].maxTokens, 128000)
+  assert.equal(calls[0].reasoningEffort, 'off')
+})
