@@ -95,7 +95,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 
 安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；预设内置 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等 DSH 委托工具。管家是 **leader**：负责规划批次、建任务、分派、验收与异常排查；子代理/Agent Teams 是 **worker**：按约 10 个文件或一个子目录执行并汇报；单文件/轻量任务由管家直接处理。不会自动创建会话，也不会启动 dsh-master 的总管预设。
 
-- 版本：`0.2.4`（**预算跟随模型能力**：抽取/压缩阶段默认采用模型声明的 `defaultMaxTokens`（无声明时回落 8192），本地模型即 128000，不再被 8192 卡住；保留 v0.2.3 抽取关闭长思考、600 秒超时与 v0.2.2 输出中断检测兜底）
+- 版本：`0.2.5`（**DSH 0.4.0-rc.1 预设兼容修复**：DSH 0.4 已移除 `@deepseek-ai/dsh-workflow-ptc` 与 `@deepseek-ai/dsh-tool-workflow`，管家预设改为按 0.4 标准预设直接挂载 `tool-subagent-control` / `tool-subagent` / `tool-subagent-fork`，移除旧的 `delegation`/`workflowEngine` 分组，并补上 `progress-updates`；历史功能沿用 v0.2.4 的预算跟随模型能力）
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
 - 私用版另见 `dsh-llm-wiki-plus-personal`；本版本不包含冻结分享/导出能力。
@@ -652,7 +652,7 @@ node scripts/m3-seed.js
 node scripts/m4-seed.js
 ```
 
-当前基线：439/439 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、材料转换缓存、递归通配规则、Agent 批量/子代理流程、模型解析/配置、LLM 瞬态重试、进度文件名哈希、去重索引、共享增量状态、批写/增量渲染、worker 材料路由与供应商并发调度测试。
+当前基线：444/444 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、材料转换缓存、递归通配规则、Agent 批量/子代理流程、模型解析/配置、LLM 瞬态重试、进度文件名哈希、去重索引、共享增量状态、批写/增量渲染、worker 材料路由、供应商并发调度与 DSH 0.4 预设兼容性测试。
 
 轻量 Obsidian 副本演练（源库只读，目标库必须不存在）：
 
@@ -792,6 +792,7 @@ npm run graph:harness
 | **v0.2.2** | **输出中断检测**：`llm-adapter` 新增 `isTruncatedFinishReason`，抽取/大纲/压缩阶段检测 `finish_reason` 截断并抛 `LLM_OUTPUT_TRUNCATED`（不重试）；压缩阶段截断从「静默回退」改为显式失败，避免不完整输出标记成功。新增 2 个回归测试。442 测试全绿 |
 | **v0.2.3** | **本地模型适配**：`makeIngestLlm` 在抽取阶段优先使用模型声明的 `off` 推理档（关闭长思考），其他阶段仍按最低档；流超时默认 180s→600s 并支持 `opts.streamTimeoutMs` / `WIKI_INGEST_STREAM_TIMEOUT_MS` 覆盖。新增 1 个回归测试。443 测试全绿 |
 | **v0.2.4** | **预算跟随模型能力**：`makeIngestLlm` 的抽取/压缩预算默认取 `resolveModelInfo().defaultMaxTokens`（上限 1048576，无声明回落 8192），并修正大预算下的推理重试预算公式；避免本地模型 128k 输出能力被插件 8192 写死截断。新增 1 个回归测试。444 测试全绿 |
+| **v0.2.5** | **DSH 0.4.0-rc.1 兼容修复**：移除预设中已删除的 `@deepseek-ai/dsh-workflow-ptc` 与 `@deepseek-ai/dsh-tool-workflow` 及旧 `workflowEngine` isolate 分组，按 DSH 0.4 标准预设改为直接挂载 subagent 工具并补充 `progress-updates`；修复管家预设 `never started` 报错。444 测试全绿 |
 | **v0.1.7** | **修复预设加载**：`tool-fs-search` 补上必填 `sampleOverCapGlobResults: false`，解决「LLM Wiki 管家」选择时报 `invalid config`。381 测试 |
 | **v0.1.6** | **LLM Wiki 管家预设**：`cordis.patch.yml` 注册可选 Agent 预设 `llm-wiki-steward`（order 94），包含人格、指令、时间、文件、搜索、待办、Web 与压缩；只在新会话中手动选择，不自动创建会话，不触碰 dsh-master 总管。381 测试 |
 | **v0.1.5** | **使用反馈修复**：首页摘要改内存+磁盘缓存并后台刷新；默认模型选择跳过无模型 provider（修复 Agent 摄入/同步全批失败）；摄入锁定只盖输入框；新增临时忽略列表；图谱支持全部节点、布局缓存、四参数调节与节点拖动；审阅新增「生成 AI 解读」按钮。381 测试、16 基准门槛全绿 |

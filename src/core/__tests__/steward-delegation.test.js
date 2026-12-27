@@ -11,12 +11,15 @@ test('LLM Wiki 管家预设：具备 subagent / Agent Teams 委托工具', () =>
     '@deepseek-ai/dsh-tool-subagent-control',
     'toolName: subagent',
     'toolName: subagent_fork',
-    '@deepseek-ai/dsh-tool-workflow',
     '@deepseek-ai/dsh-tool-ask-user',
+    '@deepseek-ai/dsh-progress-updates',
     'leader',
     'worker',
   ]) {
     assert.ok(yml.includes(marker), `预设缺少委托能力：${marker}`)
+  }
+  for (const removed of ['@deepseek-ai/dsh-workflow-ptc', '@deepseek-ai/dsh-tool-workflow', 'workflowEngine']) {
+    assert.ok(!yml.includes(removed), `DSH 0.4 已移除的能力不得残留：${removed}`)
   }
 })
 
