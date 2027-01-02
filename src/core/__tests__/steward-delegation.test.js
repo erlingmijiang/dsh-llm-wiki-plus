@@ -32,7 +32,7 @@ test('系统提示词：引导 Agent 直接用 wiki_* 工具与子代理，不�
     'wiki_material',
     'subagent / Agent Teams',
     '你是 leader',
-    'materialMode=worker',
+    '禁止再使用本地自动转码',
     'workerTasks',
     '不允许创建只负责监控队列的 worker',
     'analyze',
@@ -60,5 +60,16 @@ test('Studio 目录读取规则：支持递归通配忽略与自定义类别输�
   const index = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
   for (const marker of ['任意目录下同名文件', '可自定义任意类别名']) {
     assert.ok(index.includes(marker), `目录规则 Agent 草案提示缺少：${marker}`)
+  }
+})
+
+test('本地自动转码入口已移除（后端工具与 Studio 摄入页）', () => {
+  const index = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+  const studio = fs.readFileSync(path.join(root, 'src', 'host', 'studio-page.html'), 'utf8')
+  for (const banned of ['convertDocument', 'convertStatus', 'materialMode', 'runDocumentConversion', 'convertMaterialToCache']) {
+    assert.ok(!index.includes(banned), `index.js 不得残留本地转码入口：${banned}`)
+  }
+  for (const banned of ['needs-convert-all', 'convertDocument', 'convertStatus', '自动转换']) {
+    assert.ok(!studio.includes(banned), `Studio 摄入页不得残留本地转码入口：${banned}`)
   }
 })

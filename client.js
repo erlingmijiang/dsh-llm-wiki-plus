@@ -395,8 +395,8 @@
             ]),
           ]),
           needsProcessing.length ? h('div', { key: 'needs', style: card() }, [
-            h('strong', { key: 't' }, '需要先转换的文件（' + needsProcessing.length + '）'),
-            h('div', { key: 'p', style: { color: MUTED, fontSize: 12.5, margin: '5px 0 10px' } }, 'PDF、图片、音频、PPT 等不会直接送入模型。可以把路径交给 Agent 提取或转写为 Markdown，再回到这里摄入。'),
+            h('strong', { key: 't' }, '需要 worker 处理的材料（' + needsProcessing.length + '）'),
+            h('div', { key: 'p', style: { color: MUTED, fontSize: 12.5, margin: '5px 0 10px' } }, 'PDF、图片、音频、PPT 等不会直接送入模型。请交给 worker 读取原始材料并写入 Markdown 缓存后再摄入。'),
             needsProcessing.slice(0, 12).map(function (s, i) {
               return h('div', { key: i, style: { display: 'flex', gap: 8, fontSize: 12, padding: '3px 0', color: MUTED } }, [
                 h('span', { key: 'k', style: { minWidth: 74, color: '#b54708' } }, s.kind),

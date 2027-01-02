@@ -66,22 +66,21 @@ export function planNoteIngestBatch(vaultRoot, noteTargets = [], { ignored = [],
 
 /**
  * 按执行路由拆分批量项：
- * - materialMode='worker'（Agent 默认）：未缓存材料不进宿主自动转换队列，返回给 worker 执行；
- * - materialMode='auto'：保持旧行为，材料交给宿主持久队列自动转换；
- * - note/source 文本始终直接入队；已缓存材料在 planner 里已转成缓存 note，不会出现在这里。
+ * - 未缓存材料不进宿主自动转换队列，统一返回给 worker 执行；
+ * - note/source 文本始终直接入队；已缓存材料（worker 写的缓存）在 planner 里已转成缓存 note，不会出现在这里。
  */
-export function partitionBatchRoutes(items = [], { materialMode = 'worker' } = {}) {
+export function partitionBatchRoutes(items = []) {
   const autoItems = []
   const workerTasks = []
   for (const item of items) {
-    if (item?.kind === 'material' && materialMode !== 'auto') {
+    if (item?.kind === 'material') {
       workerTasks.push({
         path: item.source,
         source: item.source,
         kind: 'material',
         reason: 'material-needs-worker',
         cache: false,
-        suggestedFlow: 'wiki_material action=analyze → 自主选择 convert 或 render_pages+read_image → save_markdown → wiki_ingest_batch 提交缓存',
+        suggestedFlow: 'wiki_material action=analyze → render_pages + read_image 逐页阅读 → save_markdown → wiki_ingest_batch 提交缓存',
       })
     } else {
       autoItems.push(item)

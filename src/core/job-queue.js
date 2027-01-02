@@ -116,7 +116,6 @@ export class IngestJobQueue {
     this.getAlignmentBackend = typeof opts.getAlignmentBackend === 'function' ? opts.getAlignmentBackend : () => null
     // 图片随笔记：由 Host 注入解析器（attachments 保存 + 模型能力判断）；缺省不影响纯文本摄入。
     this.getMedia = typeof opts.getMedia === 'function' ? opts.getMedia : null
-    this.convertMaterial = typeof opts.convertMaterial === 'function' ? opts.convertMaterial : null
     this.dir = path.join(vaultPaths(vaultRoot).dot, 'jobs')
     fs.mkdirSync(this.dir, { recursive: true })
     this.scheduled = new Set()
@@ -169,7 +168,9 @@ export class IngestJobQueue {
       .map((entry) => {
         if (typeof entry === 'string') return { source: entry, kind: 'source' }
         if (!entry || typeof entry !== 'object' || typeof entry.source !== 'string') return null
-        const kind = entry.kind === 'material' ? 'material' : entry.kind === 'note' ? 'note' : 'source'
+        // 复杂材料不再由宿主队列转换：worker 读取原始材料并写缓存后，按笔记入队。
+        if (entry.kind === 'material') return null
+        const kind = entry.kind === 'note' ? 'note' : 'source'
         return { source: entry.source, kind }
       })
       .filter(Boolean)
@@ -190,7 +191,6 @@ export class IngestJobQueue {
       sessionId: options.sessionId ?? null,
       provider: options.provider ?? null,
       model: options.model ?? null,
-      materialEngine: options.materialEngine ?? 'auto',
       total: unique.length,
       done: 0,
       failed: 0,
@@ -198,8 +198,6 @@ export class IngestJobQueue {
       items: unique.map((source) => ({
         source: source.source,
         kind: source.kind,
-        materialEngine: source.materialEngine ?? options.materialEngine ?? 'auto',
-        materialMd: null,
         status: 'queued',
         percent: 0,
         phase: '排队中',
@@ -268,22 +266,9 @@ export class IngestJobQueue {
         try {
           const wiki = new Wiki(this.vaultRoot)
           const llm = this.createLlm(job)
-          const isMaterial = item.kind === 'material'
-          let isNote = item.kind === 'note'
-          if (isMaterial) {
-            if (!this.convertMaterial) throw new Error('未配置材料转换器')
-            item.phase = '转换材料'
-            this.save(job)
-            const converted = await this.convertMaterial(item.source, { engine: item.materialEngine ?? job.materialEngine ?? 'auto' })
-            item.materialMd = converted.mdRel
-            isNote = String(item.materialMd ?? '').startsWith('notes/')
-            item.phase = '材料已转换，准备摄入'
-            this.save(job)
-            reconcileNotes(this.vaultRoot)
-          } else if (isNote) {
-            reconcileNotes(this.vaultRoot)
-          }
-          const targetSource = isMaterial ? item.materialMd : item.source
+          const isNote = item.kind === 'note'
+          if (isNote) reconcileNotes(this.vaultRoot)
+          const targetSource = item.source
           let media = null
           if (!isNote) {
             try {
@@ -375,7 +360,6 @@ export class IngestJobQueue {
               ? '内容未变，已跳过'
               : (item.claims === 0 ? '完成（0 条断言）' : '完成')
           }
-          if (isMaterial) item.materialDone = true
         } catch (err) {
           if (err.code === 'INGEST_CANCELLED') {
             job.cancelRequested = true
@@ -449,7 +433,7 @@ export class IngestJobQueue {
     if (!job) throw new Error('任务不存在')
     const sources = job.items.filter((i) => i.status === 'failed').map((i) => ({ source: i.source, kind: i.kind ?? 'source' }))
     if (!sources.length) throw new Error('这个任务没有失败项')
-    return this.start(sources, { sessionId: job.sessionId, provider: job.provider, model: job.model, materialEngine: job.materialEngine ?? 'auto' })
+    return this.start(sources, { sessionId: job.sessionId, provider: job.provider, model: job.model })
   }
 
   /** 续跑中断/取消/部分失败的批次：未完成项重新排队，已完成项不动。 */

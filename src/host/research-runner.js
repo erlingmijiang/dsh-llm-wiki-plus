@@ -1,5 +1,5 @@
 // 插件内研究子智能体：自己检索、读页、记账、归档，全程在 Host 插件内完成。
-// 不创建 DSH 会话、不依赖 agents/subagents；与 doc-converter 共用 mini-agent 工具循环。
+// 不创建 DSH 会话、不依赖 agents/subagents；使用 mini-agent 工具循环。
 import fs from 'node:fs'
 import path from 'node:path'
 

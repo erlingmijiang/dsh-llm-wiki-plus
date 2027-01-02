@@ -27,23 +27,17 @@ npm 页面：<https://www.npmjs.com/package/dsh-llm-wiki-plus>
 
 <!-- dsh-plugin-upload:install:end -->
 
-### 可选：材料转换运行环境
+### 可选：材料探测与页面渲染运行环境
 
-纯文本笔记与 `sources/` 文本摄入不依赖 Python；如果要让 Agent 批量自动处理 **PDF / EPUB / `.scroll.html` / Office** 材料，需要可用的 Python 3.11+ 与以下可选依赖（插件会优先探测 DSH 运行时里的 Python，也可用环境变量 `DSH_WIKI_PYTHON` 指定解释器）：
+纯文本笔记与 `sources/` 文本摄入不依赖 Python；worker 读取原始 PDF 时，需要可用的 Python 3.11+ 与 PyMuPDF（插件会优先探测 DSH 运行时里的 Python，也可用环境变量 `DSH_WIKI_PYTHON` 指定解释器）：
 
 ```bash
-# 基础：Markdown 转换与 PDF 文本/图片抽取
-python -m pip install markitdown pymupdf
-# 可选：扫描版 PDF 的 OCR 兜底
-python -m pip install rapidocr_onnxruntime
-# 可选：高精度 PDF 版面解析（需要 Java 11+；auto 链最优先尝试）
-python -m pip install opendataloader-pdf
+python -m pip install pymupdf
 ```
 
-- `auto` 转换顺序：`opendataloader-pdf`（已安装时）→ `markitdown` → `PyMuPDF` → `RapidOCR`。
-- EPUB 在 markitdown 失败时自动走 `ziphtml` 兜底，并提取 EPUB 内图片。
-- 即使本地转换失败，也可用 Agent 的 `wiki_material action=render_pages` 把 PDF 页面渲染成 PNG，交给多模态模型/子代理用 `read_image` 阅读，再用 `save_markdown` 写回缓存。
-- 缺少这些依赖时，插件不会影响文本摄入与知识库管理；只是 PDF/EPUB 自动转换可能失败。
+- `wiki_material action=analyze` 只读探测 PDF/EPUB/scroll 的页数、文本层、图片与建议策略；`render_pages` 把 PDF 原页渲染成 PNG，交给 worker 用 `read_image` 阅读。
+- 插件**不再提供本地自动转码引擎**（PDF/EPUB/Office → Markdown）。复杂材料必须由 worker 亲自读取原始文件并整理 Markdown，再用 `save_markdown` 写入缓存。
+- 缺少这些依赖时不影响文本摄入与知识库管理；只是 PDF 页面渲染/分析不可用。
 
 
 > 通用本地知识库引擎；DSH 适配版包名 `dsh-llm-wiki-plus`。**断言即真相，本体即闸门，图谱从断言中生长。**
@@ -95,7 +89,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 
 安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；预设内置 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等 DSH 委托工具。管家是 **leader**：负责规划批次、建任务、分派、验收与异常排查；子代理/Agent Teams 是 **worker**：按约 10 个文件或一个子目录执行并汇报；单文件/轻量任务由管家直接处理。不会自动创建会话，也不会启动 dsh-master 的总管预设。
 
-- 版本：`0.2.5`（**DSH 0.4.0-rc.1 预设兼容修复**：DSH 0.4 已移除 `@deepseek-ai/dsh-workflow-ptc` 与 `@deepseek-ai/dsh-tool-workflow`，管家预设改为按 0.4 标准预设直接挂载 `tool-subagent-control` / `tool-subagent` / `tool-subagent-fork`，移除旧的 `delegation`/`workflowEngine` 分组，并补上 `progress-updates`；历史功能沿用 v0.2.4 的预算跟随模型能力）
+- 版本：`0.2.6`（**移除本地自动转码**：删掉 `wiki_material convert`、`materialMode=auto`、宿主队列材料自动转换与旧文档转换子智能体；复杂材料统一返回 `workerTasks`，由 worker 亲自 `analyze` / `render_pages` / `read_image` / `save_markdown`；继承 v0.2.5 预设兼容与 v0.2.4 模型预算能力）
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
 - 私用版另见 `dsh-llm-wiki-plus-personal`；本版本不包含冻结分享/导出能力。
@@ -157,7 +151,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **笔记分类与块所有权**：目录规则支持对整个 `notes/` 递归生效、路径/文件名通配忽略（如 `**/*.json`、`*.py`）与自定义类别（不再绑定固定类别）；Agent 只改自己的受管块，人类编辑后仅该块转交人类。
 - **时间与生命周期**：断言支持有效时间、记录时间、复验时间；陈旧只标记待复验，历史断言折叠展示，不自动删除。
 - **Wiki Studio（P1）**：浏览器里的工作台，提供首页、**开始摄入**、笔记分类、同步健康、新手引导和设置；摄入页可勾选笔记/材料、选模型、启动队列并跟踪进度，设置页可更换默认摄入模型与并发等配置，写入需 token + 同源校验。DSH 面板保留快速检索、轻概览、**「＋ 开始摄入」**、设置入口与摄入 dock。
-- **批量摄入**：多选源文件、后台队列、逐文件百分比、中断续跑、内容哈希去重；库外文件复制进 `sources/<内容哈希>/`，旧 `raw/sources/` 原地兼容；`notes/` 有效笔记**直接读取、不复制成第二份**。Agent 侧 `wiki_ingest_batch` 支持 `dryRun` 预检与 `notes/` 目录批量处理：纯文本/笔记/已有缓存材料直接入队；**默认 `materialMode=worker` 下未缓存的 PDF/EPUB/.scroll.html/Office 材料不自动入队，而是返回 `workerTasks`**，由 worker 亲自用 `wiki_material analyze` 决策、`convert` 或 `render_pages + read_image` 多模态阅读、`save_markdown`（支持 `append`）写缓存后再提交（缓存存在时自动按缓存笔记入队）；只有显式 `materialMode=auto` 才交给宿主队列自动转换（auto 引擎顺序 OpenDataLoader PDF（可选）→ markitdown → PyMuPDF → RapidOCR；EPUB 失败走 ziphtml 兜底并提取图片）。子代理可用 `wiki_jobs wait` 和按 10 个分组的 `summary.groups` 汇报进度。
+- **批量摄入**：多选源文件、后台队列、逐文件百分比、中断续跑、内容哈希去重；库外文件复制进 `sources/<内容哈希>/`，旧 `raw/sources/` 原地兼容；`notes/` 有效笔记**直接读取、不复制成第二份**。Agent 侧 `wiki_ingest_batch` 支持 `dryRun` 预检与 `notes/` 目录批量处理：纯文本/笔记/已有缓存材料直接入队；**未缓存的 PDF/EPUB/.scroll.html/Office 材料不自动入队，统一返回 `workerTasks`**，由 worker 亲自用 `wiki_material analyze` 决策、`render_pages + read_image` 多模态阅读、`save_markdown`（支持 `append`）写缓存后再提交（缓存存在时自动按缓存笔记入队）；不再有本地自动转码引擎。子代理可用 `wiki_jobs wait` 和按 10 个分组的 `summary.groups` 汇报进度。
 - **两档笔记同步（P2）**：启动/打开 Studio 与 `fs.watch` 只做标题、hash、note_id、改名/detached 和 dirty 结构对账，零 LLM；语义同步由 Studio「同步健康」按钮或 `wiki_ingest note=<id/path>` 显式发起。首次全量，后续只抽 added/changed 段；同 `(s,p,o,q)` 复用 active 断言，支撑变化/消失只产生 reverify/retract 提案。保存即摄入可配置但默认关闭。
 - **changeset 与版本时钟（P2）**：断言写入、watcher、笔记同步、渲染和受管块写入记录 actor/intent/noteOps/claimOps/结果；`.wiki/changesets/` + `events.jsonl` + `state.json` 提供连续 seq 与 notes/claims/render 哈希。Studio 展示 dirty、claim-stale、render-stale、watcher 和最近变更。
 - **安全文本撤销（P2）**：仅有完整 before/after、当前哈希未漂移、且不含 claimOps/ontologyOps 的文本 changeset 可撤销；先预检再确认，成功后追加 reversal 而不抹除历史。create/delete/move、既有断言与本体历史不自动回滚。
@@ -175,7 +169,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **并发与断点**：全局摄入并发默认 1（可调到 2–3），排队不叠加；队列持久化，DSH 重启后标「已中断」，点「继续」才续跑。
 - **增量写入内核（v0.2.0）**：共享 `VaultState` 一次加载 claim/实体真相，维护 `assertedBySP`、`activeBySPOQ`、实体索引与脏实体集合，写入 write-through；`assertMany` 批写并只做一次批级 `claimsVersionHash`，冲突检测只看不同宾语组、查重 O(1)；实体采用追加最新记录 + canonical/alias 索引，不再逐条全量重写；关系推导、增量渲染、搜索索引页面更新复用同一状态；`syncMode` 去重直接查共享索引；批内审计聚合 `claimOps`（单条 `assert` 仍保持正确记录）。
 - **容错与性能（v0.1.23–v0.1.26）**：瞬态网络/配额错误自动退避重试；长进度文件名改用哈希名，规避 Windows `MAX_PATH` ENOENT。注：v0.1.25 的 `syncMode` 去重索引只优化了“重复跳过”分支，**新断言写入路径仍会全扫**，该问题在 v0.2.0 才根治。
-- **仓库管理工具**：`wiki_ingest_batch`（一键后台摄入、默认 worker 材料路由、`dryRun` 预检、`materialMode`/`engine` 选择）/ `wiki_jobs`（list/get/wait/cancel/retry/resume，含分组进度与按供应商并发占用）/ `wiki_material`（`analyze`、单材料转换、PDF 页面渲染、`save_markdown` 含 `append`）/ `wiki_lint`（结构体检 + 可选语义缺口）/ `wiki_index`（重建/校验/修复）/ `wiki_config`（白名单配置与修复）。
+- **仓库管理工具**：`wiki_ingest_batch`（一键后台摄入、worker 材料路由、`dryRun` 预检）/ `wiki_jobs`（list/get/wait/cancel/retry/resume，含分组进度与按供应商并发占用）/ `wiki_material`（`analyze`、PDF 页面渲染、`save_markdown` 含 `append`）/ `wiki_lint`（结构体检 + 可选语义缺口）/ `wiki_index`（重建/校验/修复）/ `wiki_config`（白名单配置与修复）。
 - **模型解析（v0.1.26）**：摄入默认动态跟随发起会话当时使用的模型并固化到 job（显式传参 > 会话实时模型 > `settings.ingestModel` 仅无会话上下文时备用 > DSH 默认）；会话换模型后新入队 job 自动跟随，设置/摄入页可选模型，工具可临时覆盖。
 - **快查**：本地倒排 + 中文二元组，零 LLM 成本；打分含协同因子（覆盖查询词越多分越高）与标题加权（实体名/页名命中更强），导航文件与实体页（断言的渲染视图）不进检索；命中高亮、类型筛选、点击打开。索引 v4 只持久化页面派生物，断言/实体文档加载时从真相现算（基线库索引 439KB→72.5KB，存储比 2.57×）。质量基线见 P0 报告（Hit@5 1.00 / MRR@5 0.913）。
 - **未摄入原文旁路（P1）**：`wiki_search scope=raw/auto` 只读检索 notes/sources 原文，结果带 `ingested`/`not_claim_truth` 标记与硬预算（条数/字符/文件数/时间），绝不写库、绝不自动升格为断言。
@@ -187,7 +181,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **维护**：写入后查重、摄入后自动渲染/索引、定时一致性扫描、审阅队列限流。
 - **成本与同步**：按操作/模型统计 token 与耗时；检测 verysync 多机修改冲突。
 - **导入**：旧 `llm_wiki` 库与 Obsidian 库只读导入，不修改原库。
-- **Agent 接入**：向模型注入库摘要、18 个 `wiki_*` 工具清单、本体版本与目录规则摘要；「LLM Wiki 管家」预设按 **leader / worker** 分工：纯文本/笔记一键入队，复杂材料（PDF/EPUB/.scroll.html/Office 等）由 worker 亲自分析、转换/多模态阅读、写缓存并提交入库；**不创建只监控队列的 worker**；轻量任务管家直接做；关闭 Agent 接入后 Agent 仍可主动调用工具。
+- **Agent 接入**：向模型注入库摘要、18 个 `wiki_*` 工具清单、本体版本与目录规则摘要；「LLM Wiki 管家」预设按 **leader / worker** 分工：纯文本/笔记一键入队，复杂材料（PDF/EPUB/.scroll.html/Office 等）由 worker 亲自读取原始文件、多模态阅读、写缓存并提交入库；**不创建只监控队列的 worker**；轻量任务管家直接做；关闭 Agent 接入后 Agent 仍可主动调用工具。
 - **DSH 集成**：侧栏 + 主面板启动器（仅顶部按钮：Agent 接入、＋ 开始摄入、打开工作台）+ 顶部工具页（独立快速检索）；模型与凭据复用 DSH。库管理、审批（审阅/本体）与设置均在浏览器工作台。
 
 ## 架构
@@ -259,7 +253,7 @@ dsh-llm-wiki-plus/
 │  ├─ m2-seed.js             图索引、四个查询模板验收
 │  ├─ m3-seed.js             审阅队列、钩子验收
 │  ├─ m4-seed.js             成本、同步、导入验收
-│  ├─ prepare-material-cache.py  PDF/EPUB/.scroll.html 单材料转换、OCR 与页面渲染（Host 调用）
+│  ├─ prepare-material-cache.py  材料结构探测与 PDF 页面渲染（Host 调用）
 │  ├─ bench-claim-write.mjs   合成写入基准（1K/10K/18K 断言，验证增量写入）
 │  └─ graph-page-harness.mjs 图谱页面本地校验台（假数据 + 最小 HTTP 服务）
 └─ src/
@@ -285,7 +279,7 @@ dsh-llm-wiki-plus/
    │  ├─ source-intake.js    批量源纳管：解析路径、复制、哈希去重、数量上限
    │  ├─ source-layout.js    sources 与旧 raw/sources 兼容解析
    │  ├─ intake-candidates.js 统一摄入候选白名单（sources + 有效 notes，启动前复核）
-   │  ├─ ingest-batch-plan.js 批量摄入规划：notes 文本、材料缓存与待转换项分流
+   │  ├─ ingest-batch-plan.js 批量摄入规划：notes 文本、材料缓存与待 worker 处理项分流
    │  ├─ material-cache.js    temp/<原始材料>/ 缓存定位与多模态回写
    │  ├─ vault-state.js      共享增量状态：claim/实体索引、批写、缓存失效
    │  ├─ lint.js             结构体检：孤儿/缺页/无证据/断链/漂移/本体外谓词
@@ -301,7 +295,7 @@ dsh-llm-wiki-plus/
       ├─ llm-adapter.js      DSH 模型复用与消息格式适配
       ├─ graph-page.js       图谱页面渲染入口（每次请求现读 HTML）
       ├─ graph-page.html     图谱独立页面（内联 CSS/JS，无第三方依赖）
-      ├─ material-converter.js 材料转换桥接：引擎调用、页面渲染、Markdown 缓存回写
+      ├─ material-converter.js 材料探测桥接：结构分析、PDF 页面渲染、Markdown 缓存回写
       ├─ studio-page.js      Wiki Studio 渲染入口
       └─ studio-page.html    Studio 工作台（分类、健康、设置）
 ```
@@ -313,7 +307,7 @@ dsh-llm-wiki-plus/
 - 已安装并运行 DeepSeek Harness desktop
 - DSH 中已配置至少一个可用模型（设置 → 模型）
 - Node.js 20+（仅开发/跑脚本需要；插件运行时用 DSH 自带运行时）
-- 可选：Python 3.11+ 与文档转换依赖（`markitdown`、`pymupdf`、`rapidocr_onnxruntime`、`opendataloader-pdf` + Java 11+）；不安装不影响纯文本/笔记摄入，只影响 PDF/EPUB/Office 自动转换（见「安装 → 可选：材料转换运行环境」）
+- 可选：Python 3.11+ 与 `pymupdf`；不安装不影响纯文本/笔记摄入，只影响 PDF 页面渲染/结构探测（见「安装 → 可选：材料探测与页面渲染运行环境」）
 
 ### 三步跑起来
 
@@ -426,7 +420,7 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 1. 点主面板右上「＋ 开始摄入」（或概览页「开始摄入」、Studio「＋ 开始摄入」）进入摄入页；也可以让 Agent 调 `wiki_ingest_batch`
 2. 材料放进 `<vault>/sources/incoming/`，或把库外文件/目录路径交给 Agent 复制进来（不移动原件、按内容哈希去重）；`notes/` 里分类目录下的有效笔记会直接出现在候选里，**不复制**
 3. 扫描 → 勾选文本 → 选模型 → 开始批量摄入；超过 20 个会要求确认
-4. PDF / EPUB / `.scroll.html` / Office 这类复杂材料不会被硬拒：**通过 Agent 调用 `wiki_ingest_batch` 时默认 `materialMode=worker`，未缓存材料返回 `workerTasks`，由子代理亲自执行 `analyze → convert/render_pages+read_image → save_markdown → 提交缓存入队`**；已有 `temp/<原始材料名>/` 缓存时自动按缓存笔记入队。只有需要宿主持久队列自动转换时才显式 `materialMode=auto`（WebUI 摄入仍保持自动转换行为）。
+4. PDF / EPUB / `.scroll.html` / Office 这类复杂材料不会被硬拒：**未缓存的材料返回 `workerTasks`，由子代理亲自执行 `analyze → render_pages+read_image → save_markdown → 提交缓存入队`**；已有 worker 写入的 `temp/<原始材料名>/` 缓存时自动按缓存笔记入队。插件不再提供本地自动转换引擎。
 5. 队列逐项显示百分比与阶段；关闭页面不影响后台任务
 6. 发起摄入的会话会锁定输入并显示红色进度卡；其他会话只提示同模型占用，不会被锁
 7. DSH 重启后任务标「已中断」，不会自动花钱续跑；在浮层或队列里点「继续」才从断点续跑
@@ -448,19 +442,19 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 
 ### 材料转换与多模态读取
 
-`wiki_ingest_batch` 在 `materialMode=worker`（Agent 默认）下把未缓存复杂材料放入 `workerTasks`，由 worker 用 `wiki_material` 自主处理并写入 `temp/<原始材料名>/` 缓存；已有缓存的材料自动按缓存笔记入队；`materialMode=auto` 或 WebUI 路径才由宿主队列自动转换。缓存约定：
+`wiki_ingest_batch` 把未缓存复杂材料放入 `workerTasks`，由 worker 用 `wiki_material` 自主读取原始材料并写入 `temp/<原始材料名>/` 缓存；已有缓存的材料自动按缓存笔记入队。缓存约定：
 
 ```text
 notes/<目录>/<材料>.pdf
 notes/<目录>/temp/<材料>.pdf/
-  ├─ <材料主名>.md         转换后的 Markdown（后续摄入优先使用）
-  ├─ images/               从 PDF/EPUB 抽取的图片（若有）
+  ├─ <材料主名>.md         worker 整理出的 Markdown（后续摄入优先使用）
+  ├─ images/               worker/缓存携带的图片（若有）
   └─ pages/                wiki_material render_pages 渲染的页面 PNG（供多模态模型 read_image）
 ```
 
-- `wiki_material action=analyze` 只读探测页数、文本层、低文本页、图片与加密状态，给出 `needsVision`/建议策略；worker 自主决定 `convert` 或 `render_pages` 多模态阅读。
-- `auto` 引擎顺序：`opendataloader-pdf`（可选安装）→ `markitdown` → `PyMuPDF` → `RapidOCR`；可在 `wiki_material convert` / `wiki_ingest_batch` 用 `engine=opendataloader|markitdown|pymupdf|ocr` 指定。
-- 多模态流程（不限制单一手段）：`analyze` → `render_pages`（可按 `pages=1-10` 分批）→ `read_image` 逐页阅读 → `save_markdown`（分批可用 `append=true` 顺序拼接）→ `wiki_ingest_batch` 提交缓存笔记（缓存存在时自动入队）→ 需要时 `wiki_jobs retry/resume`。也可直接使用本地 `convert` 后人工/子代理复核。
+- `wiki_material action=analyze` 只读探测页数、文本层、低文本页、图片与加密状态，给出 `needsVision`/建议策略；worker 用 `render_pages` 多模态阅读。
+- 插件不提供本地自动转码（`markitdown`/`opendataloader`/`PyMuPDF` 文本转换/OCR 均已移除）。
+- 多模态流程：`analyze` → `render_pages`（可按 `pages=1-10` 分批）→ `read_image` 逐页阅读 → `save_markdown`（分批可用 `append=true` 顺序拼接）→ `wiki_ingest_batch` 提交缓存笔记（缓存存在时自动入队）→ 需要时 `wiki_jobs retry/resume`。
 - worker 优先选择支持图像输入且与摄入队列不同 provider/model 的模型；只有一个通道时只设一个执行 worker，不创建监控 worker；leader 低频 `wiki_jobs wait` 跟踪。
 
 ### 漏洞体检与修复
@@ -507,9 +501,9 @@ notes/<目录>/temp/<材料>.pdf/
 「LLM Wiki 管家」预设额外内置 DSH 的 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等委托能力，按 **leader / worker** 模式工作：
 
 - **管家（leader）**：先用 `wiki_ingest_batch dryRun` 盘点，规划批次与验收标准；纯文本/笔记可直接入队；未缓存复杂材料按 `workerTasks` 用 `team_task_*` 建共享任务并调度 worker；通过 `wiki_jobs` 汇总计数、核对失败项、验收结果，必要时 retry/resume 或重派。**不创建只负责监控队列的 worker**。
-- **子代理（worker）**：对复杂材料端到端负责——`wiki_material analyze` → 自主选择 `convert` 或 `render_pages + read_image` 多模态阅读 → `save_markdown` 写缓存 → `wiki_ingest_batch` 提交缓存笔记 → 验证入库并返回完成数/失败数/异常/证据/jobId；不重复规划、不无限再分派、不只在队列里挂机等待。
+- **子代理（worker）**：对复杂材料端到端负责——`wiki_material analyze` → `render_pages + read_image` 多模态阅读（EPUB/Office 等自行读取原始材料）→ `save_markdown` 写缓存 → `wiki_ingest_batch` 提交缓存笔记 → 验证入库并返回完成数/失败数/异常/证据/jobId；不重复规划、不无限再分派、不只在队列里挂机等待。
 - **轻量任务**：单文件、单篇笔记或简单查询由管家直接执行，不强行派子代理。
-- **硬规则**：摄入、材料转换、队列查看一律使用 `wiki_*` 工具；不要通过 terminal/curl 操作 Studio 网页接口，不要另写独立后台摄入脚本或绕过插件队列。
+- **硬规则**：摄入、材料探测与页面渲染、队列查看一律使用 `wiki_*` 工具；不要通过 terminal/curl 操作 Studio 网页接口，不要另写独立后台摄入脚本或绕过插件队列。
 
 工具共 **18 个**，按域拆开，Agent 可以组合使用：
 
@@ -517,9 +511,9 @@ notes/<目录>/temp/<材料>.pdf/
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `wiki_search` / `wiki_ask`          | 快查（scope=claims/raw/auto，raw 为只读原文旁路）/ 深查（impact、history、dispute、gap；gap 登记研究问题进缺口台账）                                        |
 | `wiki_page` / `wiki_ontology`       | 读页面 / 读本体；本体可 propose、列 proposals、validate                                                                                   |
-| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force）或笔记增量同步（`note=<id/path>` / `allDirty:true`，默认后台队列）；`wiki_ingest_batch` 支持 notes 目录、`dryRun`、`all`、`engine`、`maxFiles`、`materialMode=worker|auto`（默认 worker 返回 `workerTasks`，缓存材料自动入队） |
+| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force）或笔记增量同步（`note=<id/path>` / `allDirty:true`，默认后台队列）；`wiki_ingest_batch` 支持 notes 目录、`dryRun`、`all`、`maxFiles`（未缓存复杂材料返回 `workerTasks`，缓存材料自动入队） |
 | `wiki_jobs`                         | 队列 list/get/wait（1s–300s）/cancel/clear/retry/resume；返回每 10 个一组的 `summary.groups` 进度摘要与当前项 |
-| `wiki_material`                     | 材料分析与多模态兜底：status / analyze（页数/文本层/图片/needsVision）/ convert（engine=auto/opendataloader/markitdown/pymupdf/fitz/ocr/rapidocr）/ render_pages（PDF→PNG，可传 pages/dpi/maxPages）/ save_markdown（写入 temp 缓存，支持 append） |
+| `wiki_material`                     | 材料分析与多模态阅读：status / analyze（页数/文本层/图片/needsVision）/ render_pages（PDF→PNG，可传 pages/dpi/maxPages）/ save_markdown（写入 temp 缓存，支持 append） |
 | `wiki_research`                     | 多轮研究记账：start/round/status/archive/propose；研究产出一律不可信，笔记写 notes/inbox，证据写 sources/，断言只入审阅队列 |
 | `wiki_lint`                         | scan 结构体检（零 LLM，含 conflicts/polysemy/gaps 知识健康清单）/ gaps 语义缺口（显式开启，可传 question 登记缺口台账）/ entities 无效实体诊断 / cleanup 生成清理提案（人工批） |
 | `wiki_index`                        | stats/rebuild/verify/repair                                                                                                  |
@@ -605,12 +599,12 @@ DSH 工具必须声明 `parameters` 与 `output: { schema, render }`。
    └─ config.json
 ```
 
-材料转换缓存约定（放在原始材料同目录下，不移动/删除原材料）：
+worker 缓存约定（放在原始材料同目录下，不移动/删除原材料）：
 
 ```text
 notes/<目录>/temp/<原始文件名含扩展名>/
-├─ <原始材料主名>.md      转换后的 Markdown，后续摄入优先复用
-├─ images/                从 PDF/EPUB 提取的图片
+├─ <原始材料主名>.md      worker 整理出的 Markdown，后续摄入优先复用
+├─ images/                worker/缓存携带的图片
 └─ pages/                 wiki_material render_pages 生成的页面 PNG（多模态 read_image 用）
 ```
 
@@ -652,7 +646,7 @@ node scripts/m3-seed.js
 node scripts/m4-seed.js
 ```
 
-当前基线：444/444 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、材料转换缓存、递归通配规则、Agent 批量/子代理流程、模型解析/配置、LLM 瞬态重试、进度文件名哈希、去重索引、共享增量状态、批写/增量渲染、worker 材料路由、供应商并发调度与 DSH 0.4 预设兼容性测试。
+当前基线：441/441 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、材料缓存、递归通配规则、Agent 批量/子代理流程、模型解析/配置、LLM 瞬态重试、进度文件名哈希、去重索引、共享增量状态、批写/增量渲染、worker 材料路由、供应商并发调度与 DSH 0.4 预设兼容性测试。
 
 轻量 Obsidian 副本演练（源库只读，目标库必须不存在）：
 
@@ -713,10 +707,10 @@ npm run graph:harness
 | 点击结果打不开 | 重建索引；设置里打开方式是否为「不打开」 |
 | 摄入报模型错误 | 检查 DSH 模型配置；部分模型只接受默认温度 |
 | 摄入中断 | 查看「摄入」页任务状态；同源重新发起可续跑 |
-| PDF/EPUB 转换失败或提示缺依赖 | 安装 `markitdown`/`pymupdf`（扫描版加 `rapidocr_onnxruntime`，或可选 `opendataloader-pdf` + Java 11+）；多 Python 环境用 `DSH_WIKI_PYTHON` 指定；也可用 `wiki_material action=render_pages` + `read_image` 多模态兜底后 `save_markdown` |
+| PDF 页面渲染失败或提示缺依赖 | 安装 `pymupdf`；多 Python 环境用 `DSH_WIKI_PYTHON` 指定；插件已不提供本地自动转码，需由 worker 读取原始材料并 `save_markdown` |
 | 某类 `.json` / `.py` 文件仍在候选里 | 到 Studio「笔记与分类」添加并保存忽略规则（如 `*.json` → `excluded`、`*.py` → `excluded` 或 `**/*.json`）；保存后重新扫描/预览确认 |
 | 自定义类别不生效或没有筛选 | 确认规则类别拼写与默认类别；保存后在预览/笔记索引里重扫；除 `excluded`/`technical` 外自定义类别都会按笔记处理 |
-| Agent 摄入复杂材料只返回 `workerTasks`、没有 `jobId` | v0.2.0 默认 `materialMode=worker`，未缓存材料需由 worker 执行 `analyze → convert/render_pages+read_image → save_markdown → 提交缓存`；缓存存在后重新调用会自动按缓存笔记入队；确需旧行为才显式 `materialMode=auto` |
+| Agent 摄入复杂材料只返回 `workerTasks`、没有 `jobId` | 未缓存材料需由 worker 执行 `analyze → render_pages+read_image → save_markdown → 提交缓存`；缓存存在后重新调用会自动按缓存笔记入队；插件的本地自动转码入口已移除 |
 | 图谱为空 | 需要实体间的断言；字面量不进图 |
 | schema.md 被覆盖 | 预期行为；改 `ontology.yaml` 后重新生成 |
 | 端口变化后 API 404 | 用当前 GUI 端口；路由为 `/__dsh-llm-wiki/api-v1` |
@@ -793,6 +787,7 @@ npm run graph:harness
 | **v0.2.3** | **本地模型适配**：`makeIngestLlm` 在抽取阶段优先使用模型声明的 `off` 推理档（关闭长思考），其他阶段仍按最低档；流超时默认 180s→600s 并支持 `opts.streamTimeoutMs` / `WIKI_INGEST_STREAM_TIMEOUT_MS` 覆盖。新增 1 个回归测试。443 测试全绿 |
 | **v0.2.4** | **预算跟随模型能力**：`makeIngestLlm` 的抽取/压缩预算默认取 `resolveModelInfo().defaultMaxTokens`（上限 1048576，无声明回落 8192），并修正大预算下的推理重试预算公式；避免本地模型 128k 输出能力被插件 8192 写死截断。新增 1 个回归测试。444 测试全绿 |
 | **v0.2.5** | **DSH 0.4.0-rc.1 兼容修复**：移除预设中已删除的 `@deepseek-ai/dsh-workflow-ptc` 与 `@deepseek-ai/dsh-tool-workflow` 及旧 `workflowEngine` isolate 分组，按 DSH 0.4 标准预设改为直接挂载 subagent 工具并补充 `progress-updates`；修复管家预设 `never started` 报错。444 测试全绿 |
+| **v0.2.6** | **移除本地自动转码**：删除 `wiki_material convert` 与本地转换引擎/子智能体、`wiki_ingest_batch` 的 `materialMode=auto`/`engine` 及宿主队列材料自动转换；未缓存材料统一返回 `workerTasks`，仅保留 worker 原始材料读取链路（`analyze` / `render_pages` / `save_markdown`）。441 测试全绿 |
 | **v0.1.7** | **修复预设加载**：`tool-fs-search` 补上必填 `sampleOverCapGlobResults: false`，解决「LLM Wiki 管家」选择时报 `invalid config`。381 测试 |
 | **v0.1.6** | **LLM Wiki 管家预设**：`cordis.patch.yml` 注册可选 Agent 预设 `llm-wiki-steward`（order 94），包含人格、指令、时间、文件、搜索、待办、Web 与压缩；只在新会话中手动选择，不自动创建会话，不触碰 dsh-master 总管。381 测试 |
 | **v0.1.5** | **使用反馈修复**：首页摘要改内存+磁盘缓存并后台刷新；默认模型选择跳过无模型 provider（修复 Agent 摄入/同步全批失败）；摄入锁定只盖输入框；新增临时忽略列表；图谱支持全部节点、布局缓存、四参数调节与节点拖动；审阅新增「生成 AI 解读」按钮。381 测试、16 基准门槛全绿 |

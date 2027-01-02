@@ -1,5 +1,5 @@
-// 把原始材料（PDF / EPUB / .scroll.html / Office 等）转换为 temp 缓存，
-// 供插件摄入队列与 Agent 工具直接调用；不读取任何凭据，不依赖外部后台脚本。
+// 原始材料探测、PDF 页面渲染与 worker 产出的 Markdown 缓存回写。
+// 不再提供本地自动转换引擎（PDF/EPUB/Office → Markdown 由 worker 亲自读取并整理）。
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,7 +7,6 @@ import { spawn } from 'node:child_process'
 import { findMaterialCache, isCacheableMaterial, writeMaterialMarkdown } from '../core/material-cache.js'
 
 const SCRIPT = path.join(import.meta.dirname, '..', '..', 'scripts', 'prepare-material-cache.py')
-const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
 
 function run(cmd, args, { timeoutMs = 120000, cwd } = {}) {
   return new Promise((resolve, reject) => {
@@ -50,7 +49,6 @@ function pythonCandidates() {
   ].filter(Boolean)
 }
 
-let docsPythonCache
 let basicPythonCache
 let fitzPythonCache
 
@@ -63,19 +61,14 @@ async function probePython(candidate, expression) {
   }
 }
 
-/** 找到能 import 文档转换依赖（markitdown 或 fitz）的 Python。 */
-export async function findMaterialPython({ docs = true } = {}) {
-  if (docs && docsPythonCache !== undefined) return docsPythonCache
-  if (!docs && basicPythonCache !== undefined) return basicPythonCache
-  const expression = docs
-    ? "u.find_spec('fitz') or u.find_spec('markitdown') or u.find_spec('opendataloader_pdf')"
-    : 'True'
+/** 找到可用的基础 Python（材料结构探测需要）。 */
+export async function findBasicPython() {
+  if (basicPythonCache !== undefined) return basicPythonCache
   let found = null
   for (const candidate of pythonCandidates()) {
-    if (await probePython(candidate, expression)) { found = candidate; break }
+    if (await probePython(candidate, 'True')) { found = candidate; break }
   }
-  if (docs) docsPythonCache = found
-  else basicPythonCache = found
+  basicPythonCache = found
   return found
 }
 
@@ -88,52 +81,6 @@ export async function findPdfRenderPython() {
   }
   fitzPythonCache = found
   return found
-}
-
-/**
- * 把单个材料转换为 temp 缓存；已存在缓存默认直接复用。
- * @returns {Promise<{status:'cached'|'ok', mdRel:string, images:number, method:string|null, cache:object}>}
- */
-export async function convertMaterialToCache(vaultRoot, materialRel, { force = false, timeoutMs = DEFAULT_TIMEOUT_MS, engine = 'auto' } = {}) {
-  const rel = String(materialRel ?? '').replace(/\\/g, '/')
-  if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
-  if (!isCacheableMaterial(rel)) throw new Error(`不是可转换材料：${rel}`)
-  const abs = path.resolve(vaultRoot, ...rel.split('/'))
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
-
-  const existing = !force && (engine === 'auto' || engine === '') ? findMaterialCache(vaultRoot, rel) : null
-  if (existing) {
-    return { status: 'cached', mdRel: existing.mdRel, images: 0, method: null, cache: existing }
-  }
-
-  const isScroll = /\.scroll\.html$/i.test(rel)
-  const python = await findMaterialPython({ docs: !isScroll })
-  if (!python) {
-    throw new Error('未找到可用的 Python 文档转换环境：需要安装 markitdown 或 PyMuPDF（fitz）；扫描版 PDF 还需要 rapidocr_onnxruntime。可设置环境变量 DSH_WIKI_PYTHON 指向可用 Python。')
-  }
-  const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json', '--engine', engine || 'auto']
-  if (force) args.push('--force')
-  const { stdout, stderr } = await run(python, args, { timeoutMs })
-  const resultLine = stdout.split(/\r?\n/).reverse().find((line) => line.startsWith('RESULT '))
-  if (!resultLine) {
-    throw new Error(`材料转换脚本没有返回结果：${(stderr || stdout).trim().slice(-500) || '空输出'}`)
-  }
-  let parsed
-  try { parsed = JSON.parse(resultLine.slice('RESULT '.length)) } catch (error) {
-    throw new Error(`材料转换结果无法解析：${error.message}`)
-  }
-  if (parsed?.status === 'failed' || parsed?.status === 'error') {
-    throw new Error(parsed.error || '材料转换失败')
-  }
-  const cache = findMaterialCache(vaultRoot, rel)
-  if (!cache) throw new Error(`材料转换完成但没有找到缓存 markdown：${rel}`)
-  return {
-    status: parsed.status === 'cached' ? 'cached' : 'ok',
-    mdRel: cache.mdRel,
-    images: parsed.images ?? 0,
-    method: parsed.method ?? null,
-    cache,
-  }
 }
 
 /**
@@ -166,17 +113,17 @@ export async function renderMaterialPages(vaultRoot, materialRel, { pages = '', 
 }
 
 /**
- * 只读探测材料结构（不转换、不写缓存），供 worker 自主选择引擎/多模态路径。
+ * 只读探测材料结构（不转换、不写缓存），供 worker 自主决定多模态阅读策略。
  */
 export async function analyzeMaterial(vaultRoot, materialRel, { timeoutMs = 60 * 1000 } = {}) {
   const rel = String(materialRel ?? '').replace(/\\/g, '/')
   if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
-  if (!isCacheableMaterial(rel)) throw new Error(`不是可转换材料：${rel}`)
+  if (!isCacheableMaterial(rel)) throw new Error(`不是可分析材料：${rel}`)
   const abs = path.resolve(vaultRoot, ...rel.split('/'))
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
   const python = /\.pdf$/i.test(rel)
     ? await findPdfRenderPython()
-    : (await findMaterialPython({ docs: false }) || await findMaterialPython({ docs: true }))
+    : await findBasicPython()
   if (!python) throw new Error('未找到可用的 Python 环境（PDF 需要 PyMuPDF/fitz；EPUB/scroll 需要基础 Python 3）')
   const args = [SCRIPT, '--vault', vaultRoot, '--file', abs, '--json', '--analyze']
   const { stdout, stderr } = await run(python, args, { timeoutMs })
@@ -197,8 +144,8 @@ export function saveMaterialMarkdown(vaultRoot, materialRel, markdown, { append 
   const rel = String(materialRel ?? '').replace(/\\/g, '/')
   if (!rel || rel.includes('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${materialRel}`)
   const abs = path.resolve(vaultRoot, ...rel.split('/'))
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${rel}`)
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`材料不存在：${materialRel}`)
   const cache = writeMaterialMarkdown(vaultRoot, rel, markdown, { append })
-  if (!cache) throw new Error(`写入后没有找到缓存 markdown：${rel}`)
+  if (!cache) throw new Error(`写入后没有找到缓存 markdown：${materialRel}`)
   return cache
 }

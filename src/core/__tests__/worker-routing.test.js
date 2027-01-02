@@ -9,7 +9,7 @@ import { partitionBatchRoutes } from '../ingest-batch-plan.js'
 import { ingestSlot, ingestSlots, resetIngestSlots } from '../job-queue.js'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../config-repair.js'
 
-test('批量路由：默认 worker 不把未缓存材料入队；auto 才交宿主队列', () => {
+test('批量路由：未缓存材料一律返回 workerTasks，不交给宿主队列', () => {
   const items = [
     { source: 'notes/a.md', kind: 'note' },
     { source: 'sources/x/y.md', kind: 'source' },
@@ -22,9 +22,6 @@ test('批量路由：默认 worker 不把未缓存材料入队；auto 才交宿�
   assert.equal(worker.workerTasks[0].path, 'notes/paper.pdf')
   assert.equal(worker.workerTasks[0].cache, false)
   assert.match(worker.workerTasks[0].suggestedFlow, /analyze/)
-  const auto = partitionBatchRoutes(items, { materialMode: 'auto' })
-  assert.equal(auto.autoItems.length, 4)
-  assert.equal(auto.workerTasks.length, 0)
 })
 
 test('provider 调度：同供应商受限，不同供应商可并行且不队头阻塞', async () => {

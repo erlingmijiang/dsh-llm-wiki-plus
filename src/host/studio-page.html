@@ -233,7 +233,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
     <div class="section card"><h2>最近扫描的分类</h2><p class="sub">分类只看 notes/ 第一层文件夹前缀，根目录临时笔记不会入库。</p><div id="home-classes"></div></div>
   </section>
   <section class="view" id="view-ingest">
-    <div class="hero"><div><h2>三步启动摄入</h2><p>① 勾选有效笔记或材料 ② 选择模型 ③ 开始批量摄入。notes 直接读取，不复制成第二份 sources；PDF/PPTX/DOCX/EPUB 可在「需要先转换」里一键自动转换（插件内子智能体），图片仍需 Agent 视觉转换。</p></div><button class="btn" id="intake-scan">重新扫描</button></div>
+    <div class="hero"><div><h2>三步启动摄入</h2><p>① 勾选有效笔记或材料 ② 选择模型 ③ 开始批量摄入。notes 直接读取，不复制成第二份 sources；PDF/EPUB/Office 等复杂材料请交给 worker 读取原始材料并写缓存后再摄入。</p></div><button class="btn" id="intake-scan">重新扫描</button></div>
     <div id="intake-error"></div>
     <div class="ingest-layout">
       <div>
@@ -242,7 +242,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
           <div class="ingest-actions"><button class="btn" id="intake-all">全选当前结果</button><button class="btn" id="intake-ignore">忽略所选</button><span class="muted" id="intake-selected">已选 0 个</span><span class="muted" id="intake-processed-hint" style="font-size:12px"></span><span style="flex:1"></span><select class="select" id="intake-model" title="本次摄入模型"></select><button class="btn primary" id="intake-start">开始批量摄入</button></div>
           <div class="candidate-list" id="candidate-list"><div class="empty">正在扫描可摄入文件…</div></div>
         </div>
-        <div class="section card" id="needs-card" hidden><h2>需要先转换 <button class="btn" id="needs-convert-all" style="margin-left:8px">全部自动转换</button></h2><p class="sub">PDF/PPTX/DOCX/EPUB 由插件内子智能体一键转换（不创建 DSH 会话、不占子代理）；图片仍需对话 Agent 视觉转换。</p><div class="needs-list" id="needs-list"></div></div>
+        <div class="section card" id="needs-card" hidden><h2>需要 worker 处理的材料</h2><p class="sub">PDF/EPUB/Office 等复杂材料不会由插件自动转码；请交给 worker 读取原始材料并写入 Markdown 缓存后再摄入。</p><div class="needs-list" id="needs-list"></div></div>
       </div>
       <div>
         <div class="card"><div class="job-head"><strong>摄入队列</strong><span class="sp"></span><button class="btn" id="jobs-refresh">刷新进度</button><button class="btn" id="jobs-clear">清理已结束</button></div><div id="jobs-list"><div class="empty">还没有摄入任务</div></div></div>
@@ -937,60 +937,7 @@ function renderIgnored(){
     row.append(back,ask);box.append(row)
   }
 }
-function renderNeeds(){const items=state.intake.needsProcessing;$('needs-card').hidden=!items.length;const list=clear($('needs-list'));for(const item of items.slice(0,30)){const row=node('div','job-item');row.append(node('span','badge excluded',item.kind),node('span','p',item.path));const auto=/\.(pdf|pptx|docx|epub)$/i.test(item.path);const convert=node('button','btn',auto?'自动转换':'复制转换指令');convert.addEventListener('click',()=>convertDocument(item.path,convert));row.append(convert);list.append(row)}if(items.length>30)list.append(node('div','muted',`其余 ${items.length-30} 个从略`))}
-// 插件内转换子智能体：PDF/PPTX/DOCX/EPUB 直接跑；图片等无视觉通道的类型降级为可复制指令。
-async function runConvert(rel) {
-  const r = await dshApi('convertDocument', { path: rel, confirm: true })
-  if (!r.ok) throw new Error(r.error || '转换启动失败')
-  for (let i = 0; i < 240; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-    const s = await dshApi('convertStatus', {})
-    if (!s.ok) throw new Error(s.error || '查询转换状态失败')
-    const job = s.result.job
-    if (!job) throw new Error('转换状态丢失')
-    if (job.running) continue
-    if (job.error) throw new Error(job.error)
-    if (!job.result?.absolutePath) throw new Error('转换没有产出文件')
-    return job.result
-  }
-  throw new Error('转换超时：请稍后重试')
-}
-async function convertDocument(rel, btn) {
-  try {
-    const pre = await dshApi('convertDocument', { path: rel, confirm: false })
-    if (!pre.ok) throw new Error(pre.error || '无法准备转换')
-    if (!pre.result.supported) {
-      window.prompt((pre.result.reason || '该类型暂不支持自动转换') + '\n\n已生成转换指令，复制后到对话里执行：', pre.result.prompt || '')
-      return
-    }
-    if (!window.confirm('在插件内自动转换（不创建 DSH 会话、不占子代理）：\n' + rel + '\n模型分段读取后写入 sources/，完成后可重新扫描摄入。继续？')) return
-    if (btn) { btn.disabled = true; btn.textContent = '转换中…' }
-    const result = await runConvert(rel)
-    window.prompt('转换完成。绝对路径（可复制，直接粘进输入框即可）：', result.absolutePath)
-    toast('转换完成，已写入 sources/；已重新扫描。', 'ok')
-    await loadIntake(true)
-  } catch (e) {
-    toast('转换失败：' + e.message, 'err')
-    if (btn) { btn.disabled = false; btn.textContent = /\.(pdf|pptx|docx|epub)$/i.test(rel) ? '自动转换' : '复制转换指令' }
-  }
-}
-async function convertAllNeeds() {
-  const items = (state.intake.needsProcessing || []).filter((item) => /\.(pdf|pptx|docx|epub)$/i.test(item.path))
-  if (!items.length) { toast('没有可自动转换的文件', 'info'); return }
-  if (!window.confirm(`将顺序自动转换 ${items.length} 个文件（每个约 1–5 分钟）。期间不要关闭页面或重复点击。继续？`)) return
-  const btn = $('needs-convert-all')
-  btn.disabled = true
-  let ok = 0
-  const failed = []
-  for (const item of items) {
-    btn.textContent = `转换中 ${ok + failed.length + 1}/${items.length}`
-    try { await runConvert(item.path); ok++ } catch (e) { failed.push(item.path + '：' + e.message) }
-  }
-  btn.disabled = false
-  btn.textContent = '全部自动转换'
-  await loadIntake(true)
-  window.prompt(`批量转换结束：成功 ${ok}，失败 ${failed.length}`, failed.join('\n'))
-}
+function renderNeeds(){const items=state.intake.needsProcessing;$('needs-card').hidden=!items.length;const list=clear($('needs-list'));for(const item of items.slice(0,30)){const row=node('div','job-item');row.append(node('span','badge excluded',item.kind),node('span','p',item.path));list.append(row)}if(items.length>30)list.append(node('div','muted',`其余 ${items.length-30} 个从略`))}
 function jobPercent(job){const items=job.items||[];const sum=items.reduce((n,item)=>n+(item.status==='done'||item.status==='skipped'?100:(item.percent||0)),0);return Math.round(sum/Math.max(items.length,1))}
 function jobStatus(status){return {queued:'排队中',running:'运行中',cancelling:'正在取消',completed:'已完成',completed_with_errors:'部分失败',failed:'失败',cancelled:'已取消',interrupted:'已中断'}[status]||status}
 function renderJobs(){
@@ -1071,7 +1018,6 @@ $('intake-ignore').addEventListener('click',async()=>{const paths=[...state.inta
 $('intake-model').addEventListener('change',event=>{state.intake.model=event.target.value})
 $('intake-start').addEventListener('click',async()=>{const sources=[...state.intake.selected];if(!sources.length){intakeError('先勾选至少一个文本文件');return}if(!state.intake.model){intakeError('请先选择本次摄入使用的模型');return}if(sources.length>20&&!window.confirm(`本次选择了 ${sources.length} 个文件，超过默认单批 20 个。确认全部摄入？`))return;state.intake.starting=true;syncSelectionUI();const parts=state.intake.model?state.intake.model.split('::'):[];try{await intakeAction('start',{sources,provider:parts[0]||undefined,model:parts[1]||undefined,all:sources.length>20||undefined})}catch{}finally{state.intake.starting=false;syncSelectionUI()}})
 $('intake-scan').addEventListener('click',()=>loadIntake(true))
-$('needs-convert-all').addEventListener('click', convertAllNeeds)
 $('jobs-refresh').addEventListener('click',loadJobs)
 $('jobs-clear').addEventListener('click',()=>intakeAction('clear',{}).catch(()=>{}))
 setInterval(()=>{if(state.view==='ingest')loadJobs()},2000)
