@@ -9,19 +9,19 @@ import { partitionBatchRoutes } from '../ingest-batch-plan.js'
 import { ingestSlot, ingestSlots, resetIngestSlots } from '../job-queue.js'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../config-repair.js'
 
-test('批量路由：未缓存材料一律返回 workerTasks，不交给宿主队列', () => {
+test('批量路由：PDF 直接入队，非 PDF 复杂材料返回 workerTasks', () => {
   const items = [
     { source: 'notes/a.md', kind: 'note' },
     { source: 'sources/x/y.md', kind: 'source' },
-    { source: 'notes/paper.pdf', kind: 'material' },
+    { source: 'notes/paper.pdf', kind: 'pdf' },
     { source: 'notes/book.epub', kind: 'material' },
   ]
   const worker = partitionBatchRoutes(items)
-  assert.equal(worker.autoItems.length, 2)
-  assert.equal(worker.workerTasks.length, 2)
-  assert.equal(worker.workerTasks[0].path, 'notes/paper.pdf')
-  assert.equal(worker.workerTasks[0].cache, false)
-  assert.match(worker.workerTasks[0].suggestedFlow, /analyze/)
+  assert.equal(worker.autoItems.length, 3)
+  assert.equal(worker.workerTasks.length, 1)
+  assert.equal(worker.workerTasks[0].path, 'notes/book.epub')
+  assert.match(worker.workerTasks[0].suggestedFlow, /notes\//)
+  assert.match(worker.workerTasks[0].suggestedFlow, /不写 temp 缓存/)
 })
 
 test('provider 调度：同供应商受限，不同供应商可并行且不队头阻塞', async () => {
@@ -52,7 +52,7 @@ test('settings.maxProviderConcurrency 默认 1 且越界归一化', () => {
   assert.equal(normalizeSettings({ maxProviderConcurrency: 0 }).settings.maxProviderConcurrency, 1)
 })
 
-test('wiki_ingest_batch 默认路由：只有缓存材料或纯文本会入队', async (t) => {
+test('wiki_ingest_batch 默认路由：PDF 与纯文本直接入队，旧缓存不参与', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-worker-route-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   openVault(root, { autoInit: true })
@@ -65,6 +65,7 @@ test('wiki_ingest_batch 默认路由：只有缓存材料或纯文本会入队',
   const { planNoteIngestBatch } = await import('../ingest-batch-plan.js')
   const planned = planNoteIngestBatch(root, [dir])
   assert.ok(planned.items.some((item) => item.source === 'notes/【Agent】/a.md' && item.kind === 'note'))
-  assert.ok(planned.items.some((item) => item.source === 'notes/【Agent】/temp/paper.pdf/paper.md' && item.kind === 'note'))
-  assert.ok(!planned.items.some((item) => item.kind === 'material'), '有缓存材料应转成缓存 note，不返回 material')
+  assert.ok(planned.items.some((item) => item.source === 'notes/【Agent】/paper.pdf' && item.kind === 'pdf'))
+  assert.ok(!planned.items.some((item) => item.source.includes('/temp/')), '不再收集旧缓存 markdown')
+  assert.ok(!planned.items.some((item) => item.kind === 'material'))
 })

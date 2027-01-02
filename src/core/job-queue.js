@@ -11,6 +11,7 @@ import { Wiki } from './lib.js'
 import { ingestSource } from './ingest-pipeline.js'
 import { syncNoteIncremental } from './note-sync.js'
 import { reconcileNotes } from './notes-watcher.js'
+import { isPdfSource } from './page-source.js'
 
 const MAX_BATCHES = 30
 
@@ -116,6 +117,8 @@ export class IngestJobQueue {
     this.getAlignmentBackend = typeof opts.getAlignmentBackend === 'function' ? opts.getAlignmentBackend : () => null
     // 图片随笔记：由 Host 注入解析器（attachments 保存 + 模型能力判断）；缺省不影响纯文本摄入。
     this.getMedia = typeof opts.getMedia === 'function' ? opts.getMedia : null
+    // PDF 直读：由 Host 注入原 PDF 文本层/页面图准备器；缺省不影响纯文本摄入。
+    this.getDocument = typeof opts.getDocument === 'function' ? opts.getDocument : null
     this.dir = path.join(vaultPaths(vaultRoot).dot, 'jobs')
     fs.mkdirSync(this.dir, { recursive: true })
     this.scheduled = new Set()
@@ -168,9 +171,9 @@ export class IngestJobQueue {
       .map((entry) => {
         if (typeof entry === 'string') return { source: entry, kind: 'source' }
         if (!entry || typeof entry !== 'object' || typeof entry.source !== 'string') return null
-        // 复杂材料不再由宿主队列转换：worker 读取原始材料并写缓存后，按笔记入队。
+        // 其它复杂材料不进入该队列；PDF 由队列直接读取原文件。
         if (entry.kind === 'material') return null
-        const kind = entry.kind === 'note' ? 'note' : 'source'
+        const kind = entry.kind === 'note' ? 'note' : (entry.kind === 'pdf' ? 'pdf' : 'source')
         return { source: entry.source, kind }
       })
       .filter(Boolean)
@@ -267,10 +270,11 @@ export class IngestJobQueue {
           const wiki = new Wiki(this.vaultRoot)
           const llm = this.createLlm(job)
           const isNote = item.kind === 'note'
-          if (isNote) reconcileNotes(this.vaultRoot)
           const targetSource = item.source
+          const isPdf = !isNote && (item.kind === 'pdf' || isPdfSource(targetSource))
+          if (isNote) reconcileNotes(this.vaultRoot)
           let media = null
-          if (!isNote) {
+          if (!isNote && !isPdf) {
             try {
               media = this.getMedia ? await this.getMedia(targetSource, { provider: job.provider, model: job.model }) : null
             } catch (error) {
@@ -317,6 +321,23 @@ export class IngestJobQueue {
                 onProgress,
               })
             }
+          } else if (isPdf) {
+            if (typeof this.getDocument !== 'function') throw new Error('未配置 PDF 文档准备器')
+            onProgress({ percent: 2, phase: '读取 PDF 原文件' })
+            const document = await this.getDocument(targetSource, { provider: job.provider, model: job.model })
+            result = await ingestSource(wiki, targetSource, {
+              llm,
+              resume: true,
+              text: document.text,
+              identity: document.identity,
+              pageMap: document.pageMap,
+              images: document.images ?? [],
+              mediaWarnings: document.mediaWarnings ?? [],
+              alignmentBackend: this.getAlignmentBackend(),
+              provider: job.provider,
+              model: job.model,
+              onProgress,
+            })
           } else {
             result = await ingestSource(wiki, targetSource, {
               llm,
@@ -519,6 +540,7 @@ export function summarizeJob(job, { groupSize = 10 } = {}) {
     counts: {
       source: items.filter((item) => (item.kind ?? 'source') === 'source').length,
       note: items.filter((item) => item.kind === 'note').length,
+      pdf: items.filter((item) => item.kind === 'pdf').length,
       material: items.filter((item) => item.kind === 'material').length,
     },
     groups,

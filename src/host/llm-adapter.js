@@ -445,6 +445,11 @@ ${instructionBlock}
   const prior = priorClaims?.length
     ? `\n\n已抽取的断言（避免重复）：\n${priorClaims.slice(0, 10).map((c) => `- ${c.s} ${c.p} ${c.o}`).join('\n')}`
     : ''
+  const locExample = Number.isFinite(chunk?.page) ? `p.${chunk.page}` : 'chunk:N'
+  const pageRule = Number.isFinite(chunk?.page)
+    ? `\n- 当前块来自 PDF 第 ${chunk.page} 页：ev.loc 使用 p.${chunk.page}，ev.quote 从该页文本或页面图中可读文字复制`
+    : ''
+  const pageHint = Number.isFinite(chunk?.page) ? `\nPDF 页码：第 ${chunk.page} 页` : ''
 
   return [
     {
@@ -456,11 +461,11 @@ ${instructionBlock}
 ${hintBlock}
 
 【输出格式：严格 JSONL，每行一个 JSON 对象，不要任何其它文字】
-{"s":"主语实体ID或名称","p":"谓词","o":"宾语实体ID/名称/字面量","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:N","quote":"支持该断言的原文逐字片段"}]}
+{"s":"主语实体ID或名称","p":"谓词","o":"宾语实体ID/名称/字面量","conf":0.9,"ev":[{"src":"${source.rel}","loc":"${locExample}","quote":"支持该断言的原文逐字片段"}]}
 
 【正确示例（两行，就是全部输出，没有任何标题或解释）】
-{"s":"示例知识对象甲","p":"${context.predicates[0] ?? 'related_to'}","o":"示例知识对象乙","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"原文中明确陈述两者关系的一句话。"}]}
-{"s":"示例知识对象甲","p":"${context.predicates.includes('uses') ? 'uses' : context.predicates[0] ?? 'related_to'}","o":"示例知识对象乙","conf":0.9,"ev":[{"src":"${source.rel}","loc":"chunk:0","quote":"原文中明确支持该关系的另一句话。"}]}
+{"s":"示例知识对象甲","p":"${context.predicates[0] ?? 'related_to'}","o":"示例知识对象乙","conf":0.9,"ev":[{"src":"${source.rel}","loc":"${locExample}","quote":"原文中明确陈述两者关系的一句话。"}]}
+{"s":"示例知识对象甲","p":"${context.predicates.includes('uses') ? 'uses' : context.predicates[0] ?? 'related_to'}","o":"示例知识对象乙","conf":0.9,"ev":[{"src":"${source.rel}","loc":"${locExample}","quote":"原文中明确支持该关系的另一句话。"}]}
 
 谓词必须从以下列表选择：${predicateText}
 实体 ID 格式：ent_xxx（若实体不存在，直接用 canonical 名，系统会自动创建）
@@ -470,6 +475,7 @@ ${hintBlock}
 - 只抽取文档明确陈述的内容，不要推测
 - 实体必须是有独立知识含义的对象；不要把纯数字、年份、日期、数量/度量短语当实体，应作为宾语字面量或忽略
 - 每条断言必须有证据（ev）；ev.quote 必须从当前输入块逐字复制一段最短且足够支持断言的原文，不要改写
+- 若当前块来自 PDF 页面，证据以 PDF 页码定位（p.页码），quote 从该页原文或图像中可读文字复制${pageRule}
 - 置信度：明确陈述=0.9，推断=0.6，不确定=0.3
 - 单块最多 ${profile?.maxClaimsPerChunk ?? 12} 条断言
 - **如果本块确实没有任何可抽取的知识断言，只输出一行：{"claims":[]}**
@@ -478,7 +484,7 @@ ${hintBlock}
     {
       role: 'user',
       content: [
-        { type: 'text', text: `源文件：${source.rel}\n块索引：${chunk.index}\n\n文档大纲：\n${outline}\n${prior}\n\n请从以下内容抽取断言：\n\n${chunk.text}` },
+        { type: 'text', text: `源文件：${source.rel}${pageHint}\n块索引：${chunk.index}\n\n文档大纲：\n${outline}\n${prior}\n\n请从以下内容抽取断言：\n\n${chunk.text}` },
         ...(images ?? []),
       ],
     },
@@ -488,12 +494,14 @@ ${hintBlock}
 /** 修复重试：把「原文 + 上一次不合格输出」一起给模型，要求只回 JSONL。 */
 export function buildRepairMessages({ source, chunk, previous, images, profile }) {
   const context = profilePrompt(profile)
+  const locExample = Number.isFinite(chunk?.page) ? `p.${chunk.page}` : 'chunk:N'
+  const pageHint = Number.isFinite(chunk?.page) ? `\nPDF 页码：第 ${chunk.page} 页` : ''
   return [
     {
       role: 'system',
       content: [{ type: 'text', text: `你是 JSONL 修复器。上一次输出无法被解析成断言 JSONL（可能是散文、表格、代码块或坏 JSON）。
 
-请只输出严格 JSONL：每行一个 {"s":...,"p":...,"o":...,"conf":...,"ev":[{"src":"${source.rel}","loc":"chunk:N","quote":"逐字原文"}]}
+ 请只输出严格 JSONL：每行一个 {"s":...,"p":...,"o":...,"conf":...,"ev":[{"src":"${source.rel}","loc":"${locExample}","quote":"逐字原文"}]}
 谓词限：${context.predicates.join(', ')}
 ${context.domain ? `领域：${context.domain}` : ''}
 ${context.instructions ? `领域抽取规则：${context.instructions}` : ''}
@@ -505,7 +513,7 @@ ${context.instructions ? `领域抽取规则：${context.instructions}` : ''}
     {
       role: 'user',
       content: [
-        { type: 'text', text: `源文件：${source.rel}\n\n原文块：\n${chunk.text}\n\n上一次输出（无法解析，供参考）：\n${String(previous).slice(0, REPAIR_INPUT_LIMIT)}\n\n请重新输出断言 JSONL。` },
+        { type: 'text', text: `源文件：${source.rel}${pageHint}\n\n原文块：\n${chunk.text}\n\n上一次输出（无法解析，供参考）：\n${String(previous).slice(0, REPAIR_INPUT_LIMIT)}\n\n请重新输出断言 JSONL。` },
         ...(images ?? []),
       ],
     },

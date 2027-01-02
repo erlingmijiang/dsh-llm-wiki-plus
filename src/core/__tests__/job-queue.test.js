@@ -7,6 +7,7 @@ import { openVault } from '../lib.js'
 import { IngestJobQueue, summarizeJob, waitForJob } from '../job-queue.js'
 import { reconcileNotesIndex, listNotes, getNote } from '../notes-index.js'
 import { readNoteSyncState } from '../note-sync.js'
+import { buildPagedText } from '../page-source.js'
 
 test('批量摄入队列：顺序执行并持久化进度', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-job-'))
@@ -100,6 +101,56 @@ test('批量摄入队列：不再接受 material 项（复杂材料须由 worker
   fs.writeFileSync(path.join(dir, 'paper.pdf'), 'fake pdf', 'utf8')
   const q = new IngestJobQueue(root, () => async () => ({ claims: [] }), () => false, { getLimit: () => 1 })
   assert.throws(() => q.start([{ source: 'notes/【Agent】/paper.pdf', kind: 'material' }], { model: 'mock', provider: 'mock' }), /没有可摄入的源文件/)
+})
+
+test('批量摄入队列：pdf 项直接读取原 PDF 并落 PDF 页码证据', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-job-pdf-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  openVault(root, { autoInit: true })
+  const dir = path.join(root, 'notes', '【Agent】')
+  fs.mkdirSync(dir, { recursive: true })
+  const rel = 'notes/【Agent】/paper.pdf'
+  fs.writeFileSync(path.join(root, rel), '%PDF-1.4 fake', 'utf8')
+  const { text, pageMap } = buildPagedText([
+    { page: 1, text: 'Alpha uses Beta in the PDF.' },
+  ])
+  const prepared = {
+    text,
+    pageMap,
+    identity: { hash: 'pdf-sha', length: text.length, lines: 1 },
+    images: [],
+    mediaWarnings: [],
+  }
+  let documents = 0
+  const mockLlm = async ({ phase, chunk }) => {
+    if (phase === 'outline') return { outline: '大纲' }
+    return {
+      claims: [{
+        s: 'Alpha',
+        p: 'uses',
+        o: 'Beta',
+        conf: 0.9,
+        ev: [{ src: rel, quote: 'Alpha uses Beta in the PDF.' }],
+      }],
+    }
+  }
+  const q = new IngestJobQueue(root, () => mockLlm, () => false, {
+    getLimit: () => 1,
+    getDocument: async (source) => {
+      documents++
+      assert.equal(source, rel)
+      return prepared
+    },
+  })
+  const job = q.start([{ source: rel, kind: 'pdf' }], { model: 'mock', provider: 'mock' })
+  const waited = await waitForJob(q, job.id, { timeoutMs: 5000, pollMs: 20 })
+  assert.equal(waited.job.status, 'completed')
+  assert.equal(waited.job.items[0].status, 'done')
+  assert.equal(waited.job.items[0].claims, 1)
+  assert.equal(documents, 1)
+  const claim = (await openVault(root).allClaims())[0]
+  assert.equal(claim.ev[0].loc, 'p.1')
+  assert.equal(claim.ev[0].src, rel)
 })
 
 test('summarizeJob：按 10 个一组汇总完成/失败/claims', () => {

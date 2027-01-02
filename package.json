@@ -1,6 +1,6 @@
 {
   "name": "dsh-llm-wiki-plus",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "LLM Wiki Plus — 可配置 Profile 的本地知识库引擎：断言即真相、本体即闸门，图谱从断言中生长。",
   "license": "MIT",
   "type": "module",
@@ -41,7 +41,7 @@
     "client.js",
     "cordis.patch.yml",
     "src",
-    "scripts/prepare-material-cache.py",
+    "scripts/read-pdf-source.py",
     "locale/*.json",
     "docs",
     "icon.svg",

@@ -29,16 +29,14 @@ test('系统提示词：引导 Agent 直接用 wiki_* 工具与子代理，不�
     '不要通过 terminal/curl 操作 Studio 网页接口',
     'wiki_ingest_batch',
     'wiki_jobs',
-    'wiki_material',
     'subagent / Agent Teams',
     '你是 leader',
     '禁止再使用本地自动转码',
     'workerTasks',
     '不允许创建只负责监控队列的 worker',
-    'analyze',
-    'render_pages',
-    'read_image',
-    'save_markdown append=true',
+    'PDF 直接入队',
+    'p.N',
+    'notes/ 正式笔记',
     'notes 目录规则已递归生效',
   ]) {
     assert.ok(source.includes(marker), `系统提示词缺少工作流规则：${marker}`)
@@ -72,4 +70,17 @@ test('本地自动转码入口已移除（后端工具与 Studio 摄入页）', 
   for (const banned of ['needs-convert-all', 'convertDocument', 'convertStatus', '自动转换']) {
     assert.ok(!studio.includes(banned), `Studio 摄入页不得残留本地转码入口：${banned}`)
   }
+})
+
+test('缓存 Markdown 机制已从底层移除（无 material-cache / save_markdown / temp 回写）', () => {
+  const index = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+  for (const removed of ['wiki_material', 'save_markdown', 'render_pages', 'material-cache', 'material-converter', 'prepare-material-cache']) {
+    assert.ok(!index.includes(removed), `index.js 不得残留缓存链路：${removed}`)
+  }
+  for (const removed of ['material-cache.js', 'material-converter.js']) {
+    assert.equal(fs.existsSync(path.join(root, 'src', 'core', removed)) || fs.existsSync(path.join(root, 'src', 'host', removed)), false)
+  }
+  assert.equal(fs.existsSync(path.join(root, 'scripts', 'prepare-material-cache.py')), false)
+  assert.ok(fs.existsSync(path.join(root, 'scripts', 'read-pdf-source.py')), '应使用新的 PDF 直读脚本')
+  assert.ok(fs.existsSync(path.join(root, 'src', 'core', 'page-source.js')))
 })

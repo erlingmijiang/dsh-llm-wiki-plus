@@ -32,18 +32,23 @@ test('摄入候选同时包含 sources 与有效 notes，根目录和排除项�
   for (const expected of ['sources/incoming/a.md', 'raw/sources/old.md', 'notes/【Agent】智能体/ok.md', 'notes/(碎碎念)/thought.md']) {
     assert.ok(paths.includes(expected), expected)
   }
+  const pdf = result.candidates.find((item) => item.path === 'notes/。文献/paper.pdf')
+  assert.ok(pdf, 'PDF 应成为可直接摄入的候选')
+  assert.equal(pdf.kind, 'pdf')
+  assert.equal(pdf.document, true)
+  assert.equal(result.counts.pdf, 1)
   assert.ok(!paths.includes('notes/root.md'))
   assert.ok(!paths.some((p) => p.includes('@【排除文件】')))
   assert.ok(result.needsProcessing.some((item) => item.path === 'sources/incoming/image.png' && item.kind === 'image'))
-  assert.ok(result.needsProcessing.some((item) => item.path === 'notes/。文献/paper.pdf' && item.kind === 'pdf'))
+  assert.ok(!result.needsProcessing.some((item) => item.path === 'notes/。文献/paper.pdf'))
   assert.equal(result.rootFiles.length, 1)
 })
 
 test('启动白名单接受笔记直读并拒绝路径穿越、草稿与二进制', () => {
   const vault = fixture()
-  const valid = validateIntakeSources(vault, ['notes/【Agent】智能体/ok.md', 'sources/incoming/a.md', 'notes/【Agent】智能体/ok.md'])
-  assert.deepEqual(valid, ['notes/【Agent】智能体/ok.md', 'sources/incoming/a.md'])
-  for (const bad of ['../outside.md', 'notes/root.md', 'notes/。文献/paper.pdf', 'sources/incoming/image.png']) {
+  const valid = validateIntakeSources(vault, ['notes/【Agent】智能体/ok.md', 'sources/incoming/a.md', 'notes/。文献/paper.pdf', 'notes/【Agent】智能体/ok.md'])
+  assert.deepEqual(valid, ['notes/【Agent】智能体/ok.md', 'sources/incoming/a.md', 'notes/。文献/paper.pdf'])
+  for (const bad of ['../outside.md', 'notes/root.md', 'sources/incoming/image.png']) {
     assert.throws(() => validateIntakeSources(vault, [bad]), (error) => error.code === 'INTAKE_SOURCE_INVALID')
   }
 })

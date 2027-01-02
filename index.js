@@ -62,8 +62,8 @@ import { listIntakeCandidates, validateIntakeSources } from './src/core/intake-c
 import { planNoteIngestBatch, partitionBatchRoutes } from './src/core/ingest-batch-plan.js'
 import { collectNoteImages } from './src/core/note-media.js'
 import { writeSecret, secretStatus } from './src/core/key-store.js'
-import { renderMaterialPages, saveMaterialMarkdown, analyzeMaterial } from './src/host/material-converter.js'
-import { findMaterialCache, isCacheableMaterial } from './src/core/material-cache.js'
+import { isPdfSource } from './src/core/page-source.js'
+import { preparePdfDocument } from './src/host/pdf-source.js'
 import { runAgentResearch } from './src/host/research-runner.js'
 import { searchWeb as searchWebImpl, fetchUrl as fetchUrlImpl, providerAvailability, resolveCredential, CREDENTIAL_REFS, PROVIDER_LABELS } from './src/host/search-router.js'
 import {
@@ -150,6 +150,8 @@ function jobQueueFor(ctx, vault) {
       getAlignmentBackend: () => alignmentBackendFor(ctx),
       // 图像随笔记：队列执行前解析该源引用的本地图片（多模态模型才发送）。
       getMedia: (source, model) => prepareNoteImages(ctx, vault, source, model),
+      // PDF 直读：直接读取原 PDF 文本层/低文本页页面图，不经过 temp 缓存。
+      getDocument: (source, model) => prepareDocumentForIngest(ctx, vault, source, model),
     }))
   }
   return jobQueues.get(vault)
@@ -259,6 +261,13 @@ async function prepareNoteImages(ctx, vault, sourceRel, modelOverride) {
     }
   }
   return { images, warnings }
+}
+
+/** 为 PDF 直读准备文本层/低文本页页面图；不写知识库 temp 缓存。 */
+async function prepareDocumentForIngest(ctx, vault, sourceRel, modelOverride) {
+  if (!isPdfSource(sourceRel)) return null
+  const model = modelOverride?.model ? modelOverride : defaultModelFor()
+  return preparePdfDocument(ctx, vault, sourceRel, { model })
 }
 
 // 实验能力：只有显式设置 DSH_LLM_WIKI_LANGEXTRACT=1 才启动可选 Python worker。
@@ -790,7 +799,7 @@ export function apply(ctx) {
 
   lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ingest',
-    description: '单源或笔记同步入口：source=普通源摄入（同步返回）；note=noteId/路径增量同步；allDirty=true 处理全部待同步/可退休笔记。note/allDirty 默认进入持久后台队列并立即返回 jobId（用 wiki_jobs 查进度）；background=false 才同步等待。watcher 不自动调用 LLM。',
+    description: '单源或笔记同步入口：source=普通源摄入（同步返回；PDF 直接读取原文件文本层/页面图，证据记 PDF 页码）；note=noteId/路径增量同步；allDirty=true 处理全部待同步/可退休笔记。note/allDirty 默认进入持久后台队列并立即返回 jobId（用 wiki_jobs 查进度）；background=false 才同步等待。watcher 不自动调用 LLM。',
     parameters: {
       type: 'object',
       properties: {
@@ -869,11 +878,22 @@ export function apply(ctx) {
           })
         }
         if (!input.source) throw new Error('source、note 或 allDirty=true 必须提供一项')
+        const source = String(input.source).replace(/\\/g, '/')
+        const preparedDocument = isPdfSource(source)
+          ? await prepareDocumentForIngest(ctx, vault, source, model)
+          : null
         // 和批量队列共用同一个全局并发额度，避免单文件摄入叠在批次上。
-        const result = await ingestSlot(readSettings().maxIngestConcurrency, () => ingestSource(wiki, input.source, {
+        const result = await ingestSlot(readSettings().maxIngestConcurrency, () => ingestSource(wiki, source, {
           llm,
           resume: input.resume ?? true,
           force: input.force ?? false,
+          ...(preparedDocument ? {
+            text: preparedDocument.text,
+            identity: preparedDocument.identity,
+            pageMap: preparedDocument.pageMap,
+            images: preparedDocument.images,
+            mediaWarnings: preparedDocument.mediaWarnings,
+          } : {}),
           alignmentBackend: alignmentBackendFor(ctx),
           provider: model?.provider,
           model: model?.model,
@@ -1213,7 +1233,7 @@ export function apply(ctx) {
   // ─── 仓库管理工具（批量摄入 / 队列 / 体检 / 索引 / 配置）────────
   lifecycle.disposers.push(registerWikiTool({
     name: 'wiki_ingest_batch',
-    description: '一键后台批量摄入：支持 notes/ 目录、sources、文件或目录。notes 文本按笔记同步入队（不复制进 sources）；未缓存的 PDF/EPUB/.scroll.html/Office 材料不自动入队，统一返回 workerTasks 由子代理执行（wiki_material analyze→render_pages+read_image→save_markdown→提交缓存）；已有 worker 缓存 md 的材料会自动按缓存笔记入队；库外纯文本复制到 sources/<内容哈希>/。立即返回 jobId，不会阻塞本轮；用 wiki_jobs 查进度、wait 等待、cancel/retry/resume 管理。默认最多 20 个，超过需 all=true；dryRun=true 只返回将处理的清单与 workerTasks。',
+    description: '一键后台批量摄入：支持 notes/ 目录、sources、文件或目录。notes 文本按笔记同步入队（不复制进 sources）；PDF 直接入队，由插件读取原 PDF 文本层/低文本页页面图并以 PDF 页码（p.N）作为证据；其它复杂材料（EPUB/Office 等）返回 workerTasks，由 worker 读取原文件并整理为 notes/ 正式 Markdown 笔记后再入队。不再使用 temp 缓存 Markdown。库外纯文本复制到 sources/<内容哈希>/。立即返回 jobId，不会阻塞本轮；用 wiki_jobs 查进度、wait 等待、cancel/retry/resume 管理。默认最多 20 个，超过需 all=true；dryRun=true 只返回将处理的清单与 workerTasks。',
     parameters: {
       type: 'object',
       properties: {
@@ -1221,7 +1241,7 @@ export function apply(ctx) {
         recursive: { type: 'boolean', default: true },
         maxFiles: { type: 'number', default: 20 },
         all: { type: 'boolean', default: false, description: '超过 maxFiles 时确认执行' },
-        dryRun: { type: 'boolean', default: false, description: '只扫描并返回将处理的 note/material/source 条目，不启动队列、不复制文件' },
+        dryRun: { type: 'boolean', default: false, description: '只扫描并返回将处理的 note/pdf/material/source 条目，不启动队列、不复制文件' },
         provider: { type: 'string', description: '临时覆盖模型 provider' },
         model: { type: 'string', description: '临时覆盖模型 ID' },
       },
@@ -1266,6 +1286,7 @@ export function apply(ctx) {
           all: input.all,
         })
         for (const source of plan.sources) addItem(source, 'source')
+        for (const document of plan.documents ?? []) addItem(document.source, 'pdf')
         const limit = input.maxFiles ?? DEFAULT_MAX_FILES
         if (items.length > limit && input.all !== true) {
           const err = new Error(`本次将处理 ${items.length} 个文件，超过单次上限 ${limit}；确认全部处理请显式带 all=true`)
@@ -1279,6 +1300,7 @@ export function apply(ctx) {
         const workerTasks = routes.workerTasks
         const counts = {
           note: items.filter((item) => item.kind === 'note').length,
+          pdf: items.filter((item) => item.kind === 'pdf').length,
           material: items.filter((item) => item.kind === 'material').length,
           source: items.filter((item) => item.kind === 'source').length,
           auto: autoItems.length,
@@ -1300,7 +1322,7 @@ export function apply(ctx) {
                 needsProcessing: plan.needsProcessing.slice(0, 50),
                 rejected: plan.rejected.slice(0, 50),
                 duplicates: plan.duplicates.length,
-                hint: 'autoItems 可直接入队；workerTasks 必须分派给 worker 用 wiki_material 自主执行（analyze→render_pages+read_image→save_markdown→wiki_ingest_batch 缓存入队），不要等待宿主自动转换。',
+                hint: 'autoItems（含 PDF）可直接入队；workerTasks 是非 PDF 复杂材料，需分派 worker 读取原文件并写成 notes/ 正式笔记后再入队；不再使用 temp 缓存。',
               }, null, 2),
             }],
           }
@@ -1321,10 +1343,10 @@ export function apply(ctx) {
                 rejected: plan.rejected,
                 needsProcessing: plan.needsProcessing,
                 hint: workerTasks.length
-                  ? '只有待 worker 处理的材料：请按 workerTasks 建任务并分派给子代理执行（analyze→render_pages+read_image→save_markdown→wiki_ingest_batch 提交缓存），不要只等队列。'
+                  ? '只有待 worker 处理的非 PDF 材料：请按 workerTasks 建任务并分派给子代理读取原文件、写成 notes/ 正式笔记后再入队；不要只等队列。'
                   : (plan.needsProcessing.length
-                    ? '没有可自动入队的项；needsProcessing 里的文件需要 worker 读取并写入缓存 md 后再调用'
-                    : '没有新的可摄入文本源'),
+                    ? '没有可自动入队的项；needsProcessing 里的非 PDF 材料需要 worker 读取并写成正式笔记后再调用'
+                    : '没有新的可摄入文件'),
               }, null, 2),
             }],
           }
@@ -1356,7 +1378,7 @@ export function apply(ctx) {
               summary: summarizeJob(job),
               rejectedDetail: plan.rejected.slice(0, 20),
               next: workerTasks.length
-                ? 'autoItems 已入队；workerTasks 需分派子代理执行（wiki_material analyze→render_pages+read_image→save_markdown→wiki_ingest_batch 缓存入队）。用 wiki_jobs get/wait 跟踪 auto job；不要设只监控的 worker。'
+                ? 'autoItems（含 PDF）已入队；workerTasks 是非 PDF 材料，需分派子代理读取原文件并写成 notes/ 正式笔记后再入队。用 wiki_jobs get/wait 跟踪 auto job；不要设只监控的 worker。'
                 : '用 wiki_jobs action=get/wait 查看进度；每完成约 10 个汇报一次；失败项可 wiki_jobs retry 或 resume。',
             }, null, 2),
           }],
@@ -1370,101 +1392,6 @@ export function apply(ctx) {
           }],
         }
       }
-    },
-  }))
-
-  lifecycle.disposers.push(registerWikiTool({
-    name: 'wiki_material',
-    description: '原始材料探测与多模态阅读：status 查缓存状态；analyze 只读探测页数/文本层/低文本页/图片/加密与建议策略（PDF/EPUB/scroll），供 worker 自主决策；render_pages 把 PDF 页面渲染成 PNG，供多模态模型/子代理用 read_image 阅读；save_markdown 把模型/子代理整理出的 Markdown 写入 temp 缓存（append=true 可分段追加），随后 wiki_ingest_batch 即可复用。不再提供本地自动转码。',
-    parameters: {
-      type: 'object',
-      properties: {
-        action: { type: 'string', enum: ['status', 'analyze', 'render_pages', 'save_markdown'], default: 'status' },
-        path: { type: 'string', description: '材料路径（库内相对路径或绝对路径），如 notes/某目录/paper.pdf' },
-        pages: { type: 'string', description: 'render_pages 的页码，如 1-3,5；缺省全部（受 maxPages 限制）' },
-        dpi: { type: 'number', default: 120 },
-        maxPages: { type: 'number', default: 60 },
-        markdown: { type: 'string', description: 'save_markdown 写入的完整 Markdown 正文' },
-        append: { type: 'boolean', default: false, description: 'save_markdown 为 true 时追加到已有缓存（按页分段整理后顺序拼接）' },
-      },
-      required: ['path'],
-    },
-    output: textOutput,
-    async execute(input) {
-      const vault = requireVault(ctx)
-      const raw = String(input.path ?? '').trim()
-      if (!raw) throw new Error('path 必填')
-      const abs = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(vault, raw)
-      const rel = path.relative(vault, abs).replace(/\\/g, '/')
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`材料路径必须位于知识库内：${raw}`)
-      const action = input.action ?? 'status'
-      if (action === 'status') {
-        const exists = fs.existsSync(abs) && fs.statSync(abs).isFile()
-        return {
-          content: [{
-            type: 'text',
-            text: JSON.stringify({
-              ok: true,
-              path: rel,
-              exists,
-              cacheable: isCacheableMaterial(rel),
-              cache: exists ? findMaterialCache(vault, rel) : null,
-              hint: exists
-                ? '用 render_pages + read_image（多模态模型/子代理）理解页面，再 save_markdown 写入缓存。'
-                : '材料文件不存在',
-            }, null, 2),
-          }],
-        }
-      }
-      if (action === 'analyze') {
-        const analyzed = await analyzeMaterial(vault, rel)
-        return {
-          content: [{
-            type: 'text',
-            text: JSON.stringify({
-              ok: true,
-              ...analyzed,
-              hint: analyzed.needsVision
-                ? '低文本/多图/扫描版面：用 render_pages 分批渲染页面，再用 read_image 阅读并整理 Markdown。'
-                : '用 render_pages + read_image 逐页阅读，再把整理结果用 save_markdown 写入缓存。',
-            }, null, 2),
-          }],
-        }
-      }
-      if (!isCacheableMaterial(rel)) throw new Error(`不是可分析材料：${rel}`)
-      if (action === 'render_pages') {
-        const result = await renderMaterialPages(vault, rel, {
-          pages: String(input.pages ?? ''),
-          dpi: Number(input.dpi) || 120,
-          maxPages: Math.max(1, Math.min(200, Number(input.maxPages) || 60)),
-        })
-        return {
-          content: [{
-            type: 'text',
-            text: JSON.stringify({
-              ok: true,
-              path: rel,
-              ...result,
-              hint: '用 read_image 读取 pages 中的 PNG（或交给多模态子代理逐页阅读），整理出的 Markdown 用 wiki_material action=save_markdown 写回缓存；不要只读取文件名猜测内容。',
-            }, null, 2),
-          }],
-        }
-      }
-      if (action === 'save_markdown') {
-        const cache = saveMaterialMarkdown(vault, rel, input.markdown, { append: input.append === true })
-        return {
-          content: [{
-            type: 'text',
-            text: JSON.stringify({
-              ok: true,
-              path: rel,
-              cache,
-              hint: 'Markdown 已写入 temp 缓存；用 wiki_ingest_batch（缓存已存在时会按缓存笔记自动入队）或 wiki_jobs retry 继续摄入。',
-            }, null, 2),
-          }],
-        }
-      }
-      throw new Error(`未知 action：${action}`)
     },
   }))
 
@@ -2055,14 +1982,14 @@ export function apply(ctx) {
         const policyRules = (notesPolicy.rules ?? []).slice(0, 14)
           .map((rule) => `${rule.match}→${rule.class}`).join('、')
         return `当前挂载 LLM Wiki 库：${vault}
-可用工具（18 个）：wiki_search（快查）、wiki_ask（深查：impact/history/dispute/gap）、wiki_page、wiki_ontology、wiki_ingest（单篇/单源/全 dirty 同步）、wiki_ingest_batch（批量目录/材料摄入，后台队列）、wiki_jobs（队列：list/get/wait/cancel/retry/resume）、wiki_material（材料探测/PDF 页面渲染/写入多模态 Markdown 缓存）、wiki_lint、wiki_index、wiki_config、wiki_assert、wiki_review、wiki_health、wiki_verify、wiki_diff、wiki_compact、wiki_research。
+可用工具（17 个）：wiki_search（快查）、wiki_ask（深查：impact/history/dispute/gap）、wiki_page、wiki_ontology、wiki_ingest（单篇/单源/全 dirty 同步）、wiki_ingest_batch（批量目录/PDF 直摄，后台队列）、wiki_jobs（队列：list/get/wait/cancel/retry/resume）、wiki_lint、wiki_index、wiki_config、wiki_assert、wiki_review、wiki_health、wiki_verify、wiki_diff、wiki_compact、wiki_research。
 工作规则（必须遵守）：
-1. 摄入、PDF/EPUB/.scroll.html 材料探测与页面渲染、队列查看一律使用 wiki_* 工具；不要通过 terminal/curl 操作 Studio 网页接口，不要自己另写后台摄入脚本或绕过插件队列。
-2. 纯文本/笔记/sources 批量摄入用 wiki_ingest_batch（可先 dryRun 查看清单），自动入持久队列并立即返回 jobId。**未缓存的 PDF/EPUB/.scroll.html/Office 材料不会自动入队，而是统一返回 workerTasks**，由 worker 亲自读取；已有 worker 写入的 temp 缓存 md 的材料会自动按缓存笔记入队。notes 目录规则已递归生效：excluded 的文件（如 *.json、*.py 或路径通配）不会进入候选，自定义类别只要不是 excluded/technical 都按笔记处理。
+1. 摄入、PDF 直读、队列查看一律使用 wiki_* 工具；不要通过 terminal/curl 操作 Studio 网页接口，不要自己另写后台摄入脚本或绕过插件队列。
+2. 纯文本/笔记/sources/PDF 批量摄入用 wiki_ingest_batch（可先 dryRun 查看清单），自动入持久队列并立即返回 jobId。**PDF 直接入队**，插件读取原 PDF 文本层，低文本页渲染为页面图随块发送，证据定位到 PDF 页码（p.N）；不再使用 temp 缓存。其它复杂材料（EPUB/.scroll.html/Office 等）返回 workerTasks，由 worker 读取原文件并整理成 notes/ 下的正式 Markdown 笔记后再入队。notes 目录规则已递归生效：excluded 的文件（如 *.json、*.py 或路径通配）不会进入候选，自定义类别只要不是 excluded/technical 都按笔记处理。
 3. 进度用 wiki_jobs（list/get/wait）查询；每完成约 10 个向用户汇报一次进度与失败项。
-4. 你是 leader：先规划批次与验收标准（可先 dryRun 盘点），建共享任务（team_task_*，可加依赖），再调度 subagent / Agent Teams 作为 worker。纯文本/轻量任务你可直接执行或入队；**复杂材料（workerTasks）必须交给 worker 亲自执行，不允许创建只负责监控队列的 worker**。每个 worker 负责约 10 个材料或一个子目录，自主完成分析/多模态阅读/写缓存并提交入库，返回“完成数/失败数/异常/证据/jobId”；你负责汇总验收、核对失败项、必要时重试或重派。
+4. 你是 leader：先规划批次与验收标准（可先 dryRun 盘点），建共享任务（team_task_*，可加依赖），再调度 subagent / Agent Teams 作为 worker。纯文本/PDF/轻量任务你可直接执行或入队；**workerTasks 里的非 PDF 复杂材料必须交给 worker 读取原文件并整理成 notes/ 正式笔记**，不允许创建只负责监控队列的 worker。每个 worker 负责约 10 个材料或一个子目录，返回“完成数/失败数/异常/证据/jobId”；你负责汇总验收、核对失败项、必要时重试或重派。
 5. 单篇笔记同步用 wiki_ingest note=...；全库 dirty 用 allDirty=true。
-6. 复杂材料由 worker 亲自读取原始文件：先 wiki_material action=analyze 探测页数/文本层/低文本页/图片/加密与建议策略；PDF 用 render_pages 把原页渲染为 PNG，以 read_image 逐页阅读（可分批 pages，配合 save_markdown append=true 写入/追加缓存），再以 wiki_ingest_batch 提交缓存笔记（缓存存在时自动入队）。EPUB/.scroll.html/Office 等由 worker 自行读取并整理 Markdown，禁止再使用本地自动转码。worker 优先选择支持图像输入且与摄入队列不同 provider/model 的模型；没有独立通道时只设一个执行 worker，不增设监控 worker，也不高频轮询；leader 自己低频 wiki_jobs wait。不要在摄入队列上用同一供应商并发挤兑。
+6. PDF 摄入无需 worker 读图或写缓存；worker 仅在需要读取 EPUB/Office 等非 PDF 原文件时使用自己的文件/图像工具，整理为 notes/ 正式 Markdown 笔记后再经 wiki_ingest_batch 入队。禁止再使用本地自动转码，也禁止写入 temp 缓存。worker 优先选择支持图像输入且与摄入队列不同 provider/model 的模型；没有独立通道时只设一个执行 worker，不增设监控 worker，也不高频轮询；leader 自己低频 wiki_jobs wait。不要在摄入队列上用同一供应商并发挤兑。
 目录规则：默认类别 ${notesPolicy.default}；类别 ${Object.keys(notesPolicy.classes ?? {}).join('、') || '（默认）'}；规则 ${policyRules || '（默认）'}。调整目录规则需在 Studio「笔记与分类」由人工保存，不要绕过确认直接改策略。
 规则：本体与既有断言的变更必须用 propose，人工在 UI 批准/接受后才生效；修复只动可重建物（索引/页面/断链）。
 本体版本：${ont?.version ?? '未知'}；类：${Object.keys(ont?.classes ?? {}).join('、')}。
@@ -4078,11 +4005,20 @@ export async function handleApi(ctx, action, payload) {
       const wiki = new Wiki(vault)
       const model = pickModel(payload)
       const llm = makeIngestLlm(ctx, { model, profile: profilePromptContext(vault) })
-      const media = await prepareNoteImages(ctx, vault, payload.source, model)
-      const result = await ingestSource(wiki, payload.source, {
+      const source = String(payload.source ?? '').replace(/\\/g, '/')
+      const preparedDocument = await prepareDocumentForIngest(ctx, vault, source, model)
+      const media = preparedDocument
+        ? { images: preparedDocument.images, warnings: preparedDocument.mediaWarnings }
+        : await prepareNoteImages(ctx, vault, source, model)
+      const result = await ingestSource(wiki, source, {
         llm,
         resume: payload.resume ?? true,
         force: payload.force ?? false,
+        ...(preparedDocument ? {
+          text: preparedDocument.text,
+          identity: preparedDocument.identity,
+          pageMap: preparedDocument.pageMap,
+        } : {}),
         images: media.images,
         mediaWarnings: media.warnings,
         alignmentBackend: alignmentBackendFor(ctx),
@@ -4101,7 +4037,10 @@ export async function handleApi(ctx, action, payload) {
       const queue = jobQueueFor(ctx, vault)
       const model = pickModel(payload)
       const sources = validateIntakeSources(vault, payload.sources, { all: payload.all === true, maxFiles: payload.maxFiles ?? 20 })
-      const items = sources.map((source) => ({ source, kind: source.startsWith('notes/') ? 'note' : 'source' }))
+      const items = sources.map((source) => ({
+        source,
+        kind: isPdfSource(source) ? 'pdf' : (source.startsWith('notes/') ? 'note' : 'source'),
+      }))
       return queue.start(items, { provider: model?.provider, model: model?.model, sessionId: payload.sessionId ?? null })
     }
     case 'listIngestJobs': {

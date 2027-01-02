@@ -4,7 +4,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { vaultPaths } from './store.js'
-import { sourceIdentity, normalizeContent } from './content-hash.js'
+import { sourceIdentity, normalizeContent, fileContentHash } from './content-hash.js'
+import { isPdfSource } from './page-source.js'
 
 export const TEXT_EXTS = Object.freeze(['.md', '.markdown', '.txt'])
 export const DEFAULT_MAX_FILES = 20
@@ -40,7 +41,7 @@ function isTextFile(p) {
   return TEXT_EXTS.includes(extOf(p))
 }
 
-function walkDir(dir, recursive, out, needs) {
+function walkDir(dir, recursive, out, needs, documents) {
   let entries
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
@@ -51,12 +52,13 @@ function walkDir(dir, recursive, out, needs) {
     if (ent.name.startsWith('.')) continue
     const full = path.join(dir, ent.name)
     if (ent.isDirectory()) {
-      if (recursive) walkDir(full, recursive, out, needs)
+      if (recursive) walkDir(full, recursive, out, needs, documents)
       continue
     }
     if (!ent.isFile()) continue
     if (!isTextFile(full)) {
-      needs.push({ path: full, kind: classifyFile(full) })
+      if (isPdfSource(full)) documents.push({ path: full, kind: 'pdf' })
+      else needs.push({ path: full, kind: classifyFile(full) })
       continue
     }
     out.push(full)
@@ -89,6 +91,25 @@ function listExistingSources(sourceDirs) {
   return map
 }
 
+function listExistingPdfSources(sourceDirs) {
+  const map = new Map()
+  const walk = (dir) => {
+    let names = []
+    try { names = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const ent of names) {
+      const full = path.join(dir, ent.name)
+      if (ent.isDirectory()) { walk(full); continue }
+      if (!ent.isFile() || !isPdfSource(ent.name)) continue
+      try {
+        const hash = fileContentHash(full)
+        if (!map.has(hash)) map.set(hash, full)
+      } catch { /* 单个文件坏掉不影响整体 */ }
+    }
+  }
+  for (const dir of sourceDirs) if (fs.existsSync(dir)) walk(dir)
+  return map
+}
+
 /** 新副本按内容哈希分目录；同内容天然同址，旧版本永不覆盖。 */
 function contentTarget(sourcesDir, abs, hash) {
   return path.join(sourcesDir, hash.slice(0, 16), path.basename(abs))
@@ -112,6 +133,7 @@ export function planIntake(vaultRoot, paths, opts = {}) {
   const internalDirs = [P.dot, P.wiki]
 
   const found = []
+  const documents = []
   const rejected = []
   const needsProcessing = []
   for (const raw of paths ?? []) {
@@ -132,12 +154,17 @@ export function planIntake(vaultRoot, paths, opts = {}) {
     const st = fs.statSync(abs)
     if (st.isDirectory()) {
       const before = found.length
-      walkDir(abs, recursive, found, needsProcessing)
-      if (found.length === before && !needsProcessing.length) rejected.push({ path: raw, reason: '目录里没有可摄入的文件' })
+      const docsBefore = documents.length
+      const needsBefore = needsProcessing.length
+      walkDir(abs, recursive, found, needsProcessing, documents)
+      if (found.length === before && documents.length === docsBefore && needsProcessing.length === needsBefore) {
+        rejected.push({ path: raw, reason: '目录里没有可摄入的文件' })
+      }
       continue
     }
     if (!isTextFile(abs)) {
-      needsProcessing.push({ path: abs, kind: classifyFile(abs) })
+      if (isPdfSource(abs)) documents.push({ path: abs, kind: 'pdf' })
+      else needsProcessing.push({ path: abs, kind: classifyFile(abs) })
       continue
     }
     found.push(abs)
@@ -179,20 +206,48 @@ export function planIntake(vaultRoot, paths, opts = {}) {
     existing.set(hash, target)
   }
 
-  if (items.length > maxFiles && !all) {
-    const err = new Error(`本次将摄入 ${items.length} 个文件，超过单次上限 ${maxFiles}；确认要跑就带 all=true 重试`)
+  const existingPdf = listExistingPdfSources(sourceDirs)
+  const seenDocs = new Set()
+  const directDocuments = []
+  for (const document of documents) {
+    if (seenDocs.has(document.path)) continue
+    seenDocs.add(document.path)
+    const abs = document.path
+    const hash = fileContentHash(abs)
+    const hit = existingPdf.get(hash)
+    if (hit) {
+      duplicates.push({ path: abs, existing: path.relative(vaultRoot, hit).replace(/\\/g, '/') })
+      continue
+    }
+    const insideSources = sourceDirs.some((dir) => isUnder(abs, dir))
+    const target = insideSources ? abs : contentTarget(sourcesDir, abs, hash)
+    const rel = path.relative(vaultRoot, target).replace(/\\/g, '/')
+    directDocuments.push({ from: abs, target, source: rel, copy: !insideSources, hash, kind: 'pdf' })
+    existingPdf.set(hash, target)
+  }
+
+  if (items.length + directDocuments.length > maxFiles && !all) {
+    const err = new Error(`本次将摄入 ${items.length + directDocuments.length} 个文件，超过单次上限 ${maxFiles}；确认要跑就带 all=true 重试`)
     err.code = 'INTAKE_TOO_MANY'
-    err.count = items.length
+    err.count = items.length + directDocuments.length
     err.maxFiles = maxFiles
     throw err
   }
-  return { items, duplicates, rejected, needsProcessing, sources: items.map((i) => i.source), sourcesDir }
+  return {
+    items,
+    documents: directDocuments,
+    duplicates,
+    rejected,
+    needsProcessing,
+    sources: items.map((i) => i.source),
+    sourcesDir,
+  }
 }
 
 /** 按规划复制库外/库内非源码；目标可能是新 sources 或旧 raw/sources。 */
 export function applyIntake(plan) {
   const copied = []
-  for (const item of plan.items) {
+  for (const item of [...(plan.items ?? []), ...(plan.documents ?? [])]) {
     if (!item.copy) continue
     fs.mkdirSync(path.dirname(item.target), { recursive: true })
     if (fs.existsSync(item.target)) continue

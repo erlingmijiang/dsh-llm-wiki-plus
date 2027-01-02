@@ -2,6 +2,7 @@
 // 解决 verysync 同步后「内容相同但字节不同」的重复计算问题。
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 
 export function normalizeContent(text) {
   if (typeof text !== 'string') return ''
@@ -29,4 +30,10 @@ export function sourceIdentity(text) {
     length: norm.length,
     lines: norm.split('\n').length,
   }
+}
+
+/** 文件级内容哈希：二进制材料（如 PDF）用原始字节，避免按 UTF-8 误读。 */
+export function fileContentHash(absPath) {
+  const data = fs.readFileSync(absPath)
+  return crypto.createHash('sha256').update(data).digest('hex')
 }

@@ -7,9 +7,9 @@ import { classifyFile, TEXT_EXTS } from './source-intake.js'
 import { loadNotesPolicy, classifyNotesTree } from './notes-policy.js'
 import { vaultPaths } from './store.js'
 import { ledgerSourceIndexSync, LEDGER_OPS, isSourceSettled } from './ingest-ledger.js'
-import { sourceIdentity } from './content-hash.js'
+import { sourceIdentity, fileContentHash } from './content-hash.js'
 import { extractImageRefs, resolveNoteImage } from './note-media.js'
-import { isCacheableMaterial, findMaterialCache } from './material-cache.js'
+import { isPdfSource } from './page-source.js'
 
 const TEXT_SET = new Set(TEXT_EXTS)
 
@@ -26,7 +26,6 @@ function sizeOf(vaultRoot, relative) {
 export function listIntakeCandidates(vaultRoot) {
   const candidates = []
   const needsProcessing = []
-  const cachedMaterials = []
   for (const item of listSourceFiles(vaultRoot)) {
     if (!visible(item.path)) continue
     const extension = path.posix.extname(item.path).toLowerCase()
@@ -39,6 +38,7 @@ export function listIntakeCandidates(vaultRoot) {
       legacy: item.legacy === true,
     }
     if (TEXT_SET.has(extension)) candidates.push({ ...base, eligible: true })
+    else if (isPdfSource(item.path)) candidates.push({ ...base, eligible: true, kind: 'pdf', document: true })
     else needsProcessing.push({ ...base, kind: classifyFile(item.path) })
   }
 
@@ -64,6 +64,8 @@ export function listIntakeCandidates(vaultRoot) {
   for (const file of classification.files ?? []) {
     const relative = `notes/${file.path}`
     if (!visible(relative)) continue
+    // 历史 temp/ 缓存目录（升级前的旧产物）一律不作为摄入候选或待处理材料。
+    if (relative.includes('/temp/')) continue
     const base = {
       path: relative,
       size: sizeOf(vaultRoot, relative),
@@ -77,18 +79,10 @@ export function listIntakeCandidates(vaultRoot) {
     else if (file.class === 'excluded') {
       continue
     }
-    // temp/<原始材料>/ 下的 pages/images 等是缓存内部产物，不作为独立材料催转换。
-    else if (relative.includes('/temp/')) {
-      continue
-    }
     // 笔记引用的本地图片会随笔记一起发送（多模态模型），不再单独列为「需要先转换」。
     else if (file.class !== 'technical' && !referencedNoteImages.has(relative)) {
-      // 已有 temp/<原文件名>/ 转换缓存 → 缓存 markdown 会作为笔记候选出现，原文件不再要求重复转换。
-      if (isCacheableMaterial(relative) && findMaterialCache(vaultRoot, relative)) {
-        cachedMaterials.push(relative)
-        continue
-      }
-      needsProcessing.push({ ...base, kind: classifyFile(relative) })
+      if (isPdfSource(relative)) candidates.push({ ...base, eligible: true, kind: 'pdf', document: true })
+      else needsProcessing.push({ ...base, kind: classifyFile(relative) })
     }
   }
   // 哈希检测：已摄入且内容未变的源标记 processed（UI 变灰/降序/默认不可选）。
@@ -109,7 +103,9 @@ export function listIntakeCandidates(vaultRoot) {
     item.lastIngestClaims = rec.lastClaims ?? 0
     item.ingestedAt = rec.lastIngestTs ?? rec.lastTs ?? null
     let currentHash = null
-    if (item.origin === 'source') {
+    if (item.kind === 'pdf') {
+      try { currentHash = fileContentHash(path.join(vaultRoot, ...item.path.split('/'))) } catch { currentHash = null }
+    } else if (item.origin === 'source') {
       // sources/<hash16>/… 目录名即内容哈希前缀，无需读文件
       const seg = item.path.split('/')[1] ?? ''
       if (/^[0-9a-f]{8,64}$/i.test(seg) && rec.lastHash && rec.lastHash.toLowerCase().startsWith(seg.toLowerCase())) {
@@ -135,7 +131,6 @@ export function listIntakeCandidates(vaultRoot) {
   return {
     candidates,
     needsProcessing,
-    cachedMaterials,
     rootFiles: classification.rootFiles ?? [],
     unmatched: classification.unmatched ?? [],
     warnings: classification.warnings ?? [],
@@ -143,8 +138,8 @@ export function listIntakeCandidates(vaultRoot) {
       eligible: candidates.length,
       notes: candidates.filter((item) => item.origin === 'notes').length,
       sources: candidates.filter((item) => item.origin === 'source').length,
+      pdf: candidates.filter((item) => item.kind === 'pdf').length,
       needsProcessing: needsProcessing.length,
-      materialCached: cachedMaterials.length,
       processed: candidates.filter((item) => item.processed).length,
       zeroClaim: candidates.filter((item) => item.zeroClaimRetry).length,
       changed: candidates.filter((item) => item.contentChanged).length,
@@ -160,7 +155,7 @@ export function validateIntakeSources(vaultRoot, sources, { all = false, maxFile
   const unique = [...new Set(input
     .filter((item) => typeof item === 'string' && item.trim())
     .map((item) => item.trim().replace(/\\/g, '/').replace(/^\.\//, '')))]
-  if (!unique.length) throw new Error('先勾选至少一个可摄入文本文件')
+  if (!unique.length) throw new Error('先勾选至少一个可摄入文件')
   if (unique.length > maxFiles && !all) {
     const error = new Error(`本次选择了 ${unique.length} 个文件，超过单次上限 ${maxFiles}；确认全部摄入请显式带 all=true`)
     error.code = 'INTAKE_TOO_MANY'

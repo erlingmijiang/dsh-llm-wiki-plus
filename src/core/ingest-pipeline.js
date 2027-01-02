@@ -16,6 +16,7 @@ import { pickEntityType } from './entity-typing.js'
 import { buildDocumentTree, sectionMapFromTree } from './document-tree.js'
 import { alignClaimEvidence } from './evidence-alignment.js'
 import { normalizeDigestLinks } from './digest-links.js'
+import { isPdfSource, evidencePageNumbers } from './page-source.js'
 
 // ── 默认预算（每源）───────────────────────────────────────────
 export const DEFAULT_BUDGET = Object.freeze({
@@ -86,6 +87,29 @@ export function chunkSource(text, budget = DEFAULT_BUDGET) {
   return { chunks, truncated: text.length > truncated.length }
 }
 
+/** 分页源按页切块：块带 page 字段，块不跨 PDF 页，证据可直接定位页码。 */
+export function chunkPagedSource(text, pageMap, budget = DEFAULT_BUDGET) {
+  const chunks = []
+  let truncated = false
+  for (const page of pageMap ?? []) {
+    if (chunks.length >= budget.maxChunksPerSource) { truncated = true; break }
+    const pageText = text.slice(page.start, page.end)
+    const pageChunked = chunkSource(pageText, budget)
+    if (pageChunked.truncated) truncated = true
+    for (const item of pageChunked.chunks) {
+      if (chunks.length >= budget.maxChunksPerSource) { truncated = true; break }
+      chunks.push({
+        index: chunks.length,
+        start: page.start + item.start,
+        end: page.start + item.end,
+        text: item.text,
+        page: page.page,
+      })
+    }
+  }
+  return { chunks, truncated }
+}
+
 /** 全文标题地图：给大纲遍看整篇结构（而不是只看前 8000 字）。 */
 export function sectionMap(text, limit = 60) {
   const out = []
@@ -142,8 +166,14 @@ export async function ingestSource(wiki, sourceRel, opts) {
   const ontClasses = Object.keys(wiki.readOntology()?.classes ?? {})
   const fullPath = path.join(vaultRoot, sourceRel)
   if (!fs.existsSync(fullPath)) throw new Error(`源不存在：${sourceRel}`)
-  const text = fs.readFileSync(fullPath, 'utf8')
-  const identity = sourceIdentity(text)
+  const text = typeof opts.text === 'string'
+    ? opts.text
+    : (() => {
+        if (isPdfSource(sourceRel)) throw new Error('PDF 摄入需要宿主先提取文本层/页面图')
+        return fs.readFileSync(fullPath, 'utf8')
+      })()
+  const identity = opts.identity ?? sourceIdentity(text)
+  const pageMap = Array.isArray(opts.pageMap) ? opts.pageMap : null
   const documentTree = opts.documentTree ?? buildDocumentTree(text)
   const cache = opts.cache === false ? null : (opts.cache ?? new ExtractionCache(vaultRoot))
   const cacheStats = { enabled: Boolean(cache), hits: 0, misses: 0, writes: 0, errors: 0, avoidedLlmCalls: 0, savedTokens: 0 }
@@ -213,7 +243,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
     progress = null
   }
 
-  const chunked = chunkSource(text, budget)
+  const chunked = pageMap ? chunkPagedSource(text, pageMap, budget) : chunkSource(text, budget)
   // P2：笔记同步只传变化的段落块；普通摄入仍使用完整分块结果。
   const chunks = Array.isArray(opts.chunks) ? opts.chunks : chunked.chunks
   const truncated = chunked.truncated
@@ -224,16 +254,19 @@ export async function ingestSource(wiki, sourceRel, opts) {
   if (!outline) {
     report(8, '生成大纲')
     const start = Date.now()
+    const sectionHints = pageMap?.length
+      ? [...sectionMapFromTree(documentTree), ...pageMap.map((page) => `PDF p.${page.page}`)]
+      : sectionMapFromTree(documentTree)
     const r = await callWithCache('outline', {
       phase: 'outline',
-      source: { rel: sourceRel, hash: identity.hash, length: identity.length, text: text.slice(0, 8000), sections: sectionMapFromTree(documentTree) },
+      source: { rel: sourceRel, hash: identity.hash, length: identity.length, text: text.slice(0, 8000), sections: sectionHints },
       chunk: null,
       outline: null,
       priorClaims: [],
     }, {
       sourceHash: identity.hash,
       previewHash: contentHash(text.slice(0, 8000)),
-      sections: sectionMapFromTree(documentTree),
+      sections: sectionHints,
     })
     outline = r.outline ?? ''
     if (!r.cacheHit) llmCalls++
@@ -272,7 +305,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
       r = await callWithCache('extract', {
         phase: 'extract',
         source: { rel: sourceRel, hash: identity.hash },
-        chunk: { index: chunk.index, start: chunk.start, end: chunk.end, text: chunk.text },
+        chunk: { index: chunk.index, start: chunk.start, end: chunk.end, text: chunk.text, page: chunk.page },
         outline,
         classes: ontClasses,
         priorClaims: newClaims,
@@ -482,19 +515,35 @@ export async function ingestSource(wiki, sourceRel, opts) {
       }
       const claim = {
         ...resolved,
-        ev: (grounded.ev ?? []).map((e) => ({
-          ...e,
-          src: normalizeEvidenceSrc(vaultRoot, e.src, sourceRel),
-          hash: e.hash ?? identity.hash.slice(0, 16),
-          loc: e.loc ?? chunkLoc(c),
-          version_hash: e.version_hash ?? identity.hash,
-        })),
+        ev: (grounded.ev ?? []).map((e) => {
+          const pages = pageMap ? evidencePageNumbers(e, c, chunks, pageMap) : []
+          const pageLoc = pages.length ? `p.${pages.join(',')}` : null
+          const next = {
+            ...e,
+            src: normalizeEvidenceSrc(vaultRoot, e.src, sourceRel),
+            hash: e.hash ?? identity.hash.slice(0, 16),
+            loc: pageLoc ?? e.loc ?? chunkLoc(c),
+            version_hash: e.version_hash ?? identity.hash,
+          }
+          if (pages.length === 1) next.page = pages[0]
+          else if (pages.length > 1) next.pages = pages
+          return next
+        }),
         t: grounded.t ?? { asserted_at: new Date().toISOString() },
         status: grounded.status ?? 'asserted',
       }
       // 形状兜底：若 ev 为空，补一条
       if (!claim.ev.length) {
-        claim.ev = [{ src: sourceRel, hash: identity.hash.slice(0, 16), loc: chunkLoc(c), version_hash: identity.hash }]
+        const pages = pageMap ? evidencePageNumbers({}, c, chunks, pageMap) : []
+        const fallback = {
+          src: sourceRel,
+          hash: identity.hash.slice(0, 16),
+          loc: pages.length ? `p.${pages.join(',')}` : chunkLoc(c),
+          version_hash: identity.hash,
+        }
+        if (pages.length === 1) fallback.page = pages[0]
+        else if (pages.length > 1) fallback.pages = pages
+        claim.ev = [fallback]
       }
       for (const e of claim.ev) {
         if (e.alignment === 'exact' || e.alignment === 'normalized_exact') grounding.exact++
