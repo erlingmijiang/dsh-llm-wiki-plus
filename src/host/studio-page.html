@@ -233,7 +233,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
     <div class="section card"><h2>最近扫描的分类</h2><p class="sub">分类只看 notes/ 第一层文件夹前缀，根目录临时笔记不会入库。</p><div id="home-classes"></div></div>
   </section>
   <section class="view" id="view-ingest">
-    <div class="hero"><div><h2>三步启动摄入</h2><p>① 勾选有效笔记或材料 ② 选择模型 ③ 开始批量摄入。notes 直接读取，不复制成第二份 sources；PDF 直接读取原文件文本层/低文本页页面图，证据记 PDF 页码；其它复杂材料交给 worker 读取原文件并写成 notes/ 正式笔记后再摄入。</p></div><button class="btn" id="intake-scan">重新扫描</button></div>
+    <div class="hero"><div><h2>三步启动摄入</h2><p>① 勾选有效笔记或材料 ② 选择模型 ③ 开始批量摄入。notes 直接读取，不复制成第二份 sources；PDF 与 .scroll.html 直接读取原文件/自包含数据包；其它格式交给 worker 按格式灵活读取，优先保留信息完整性。</p></div><button class="btn" id="intake-scan">重新扫描</button></div>
     <div id="intake-error"></div>
     <div class="ingest-layout">
       <div>
@@ -242,7 +242,7 @@ code{font-family:var(--mono);font-size:.92em;background:#f1ece1;color:#3b5a49;pa
           <div class="ingest-actions"><button class="btn" id="intake-all">全选当前结果</button><button class="btn" id="intake-ignore">忽略所选</button><span class="muted" id="intake-selected">已选 0 个</span><span class="muted" id="intake-processed-hint" style="font-size:12px"></span><span style="flex:1"></span><select class="select" id="intake-model" title="本次摄入模型"></select><button class="btn primary" id="intake-start">开始批量摄入</button></div>
           <div class="candidate-list" id="candidate-list"><div class="empty">正在扫描可摄入文件…</div></div>
         </div>
-        <div class="section card" id="needs-card" hidden><h2>需要 worker 处理的材料</h2><p class="sub">非 PDF 复杂材料（EPUB/Office 等）不会由插件自动转码；请交给 worker 读取原文件并写成 notes/ 正式笔记后再摄入；不使用 temp 缓存。</p><div class="needs-list" id="needs-list"></div></div>
+        <div class="section card" id="needs-card" hidden><h2>需要 worker 处理的材料</h2><p class="sub">其它格式（EPUB/Office 等）不会由插件本地转码；请交给 worker 按格式灵活读取原文件、优先保证信息完整性（不强制转 Markdown），必要时再写 notes/ 正式笔记；不使用 temp 缓存。</p><div class="needs-list" id="needs-list"></div></div>
       </div>
       <div>
         <div class="card"><div class="job-head"><strong>摄入队列</strong><span class="sp"></span><button class="btn" id="jobs-refresh">刷新进度</button><button class="btn" id="jobs-clear">清理已结束</button></div><div id="jobs-list"><div class="empty">还没有摄入任务</div></div></div>
@@ -920,7 +920,7 @@ function syncSelectionUI(){
 function renderCandidates(){
   const list=clear($('candidate-list')),items=filteredCandidates()
   if(!items.length){list.append(node('div','empty',state.intake.candidates.length?'没有匹配的文件':'没有可摄入文件。请把正式笔记放进【主题】目录，或把材料放进 sources/incoming/。'));syncSelectionUI();return}
-  for(const item of items){const label=node('label','candidate'+(item.processed&&!state.intake.allowReprocess?' done':'')),check=node('input');check.type='checkbox';check.dataset.path=item.path;check.checked=state.intake.selected.has(item.path);check.disabled=!selectable(item);check.addEventListener('change',()=>{if(check.checked)state.intake.selected.add(item.path);else state.intake.selected.delete(item.path);syncSelectionUI()});const pathText=node('span','path',item.path);const origin=node('span','badge '+(item.origin==='notes'?'origin-note':'origin-source'),item.kind==='pdf'?'PDF':item.origin==='notes'?(item.class==='literature'?'文献':item.class==='reflection'?'感悟':'笔记'):(item.legacy?'旧源':'材料'));const size=node('span','size',(item.size/1024).toFixed(1)+'K');label.append(check,pathText,origin,size);if(item.processed){const b=node('span','badge done',`已摄入 ${item.lastClaims||0} 条`);b.title='内容哈希未变，默认不可选；勾选「允许重摄已处理」可强制重摄';label.append(b)}else if(item.zeroClaimRetry){const b=node('span','badge retry','上次 0 条，可重试');b.title='内容没变，但上次摄入没抽出任何断言；勾选后会真正重新调用模型，不会被跳过';label.append(b)}else if(item.contentChanged){const b=node('span','badge changed','内容已改动');b.title='台账哈希与当前内容不一致，建议重摄';label.append(b)}list.append(label)}
+  for(const item of items){const label=node('label','candidate'+(item.processed&&!state.intake.allowReprocess?' done':'')),check=node('input');check.type='checkbox';check.dataset.path=item.path;check.checked=state.intake.selected.has(item.path);check.disabled=!selectable(item);check.addEventListener('change',()=>{if(check.checked)state.intake.selected.add(item.path);else state.intake.selected.delete(item.path);syncSelectionUI()});const pathText=node('span','path',item.path);const origin=node('span','badge '+(item.origin==='notes'?'origin-note':'origin-source'),item.kind==='pdf'?'PDF':item.kind==='scroll'?'Scroll':item.origin==='notes'?(item.class==='literature'?'文献':item.class==='reflection'?'感悟':'笔记'):(item.legacy?'旧源':'材料'));const size=node('span','size',(item.size/1024).toFixed(1)+'K');label.append(check,pathText,origin,size);if(item.processed){const b=node('span','badge done',`已摄入 ${item.lastClaims||0} 条`);b.title='内容哈希未变，默认不可选；勾选「允许重摄已处理」可强制重摄';label.append(b)}else if(item.zeroClaimRetry){const b=node('span','badge retry','上次 0 条，可重试');b.title='内容没变，但上次摄入没抽出任何断言；勾选后会真正重新调用模型，不会被跳过';label.append(b)}else if(item.contentChanged){const b=node('span','badge changed','内容已改动');b.title='台账哈希与当前内容不一致，建议重摄';label.append(b)}list.append(label)}
   syncSelectionUI()
 }
 function renderIgnored(){

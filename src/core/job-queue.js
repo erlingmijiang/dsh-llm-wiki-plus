@@ -11,7 +11,7 @@ import { Wiki } from './lib.js'
 import { ingestSource } from './ingest-pipeline.js'
 import { syncNoteIncremental } from './note-sync.js'
 import { reconcileNotes } from './notes-watcher.js'
-import { isPdfSource } from './page-source.js'
+import { isDirectDocumentSource } from './page-source.js'
 
 const MAX_BATCHES = 30
 
@@ -173,7 +173,7 @@ export class IngestJobQueue {
         if (!entry || typeof entry !== 'object' || typeof entry.source !== 'string') return null
         // 其它复杂材料不进入该队列；PDF 由队列直接读取原文件。
         if (entry.kind === 'material') return null
-        const kind = entry.kind === 'note' ? 'note' : (entry.kind === 'pdf' ? 'pdf' : 'source')
+        const kind = ['note', 'pdf', 'scroll'].includes(entry.kind) ? entry.kind : 'source'
         return { source: entry.source, kind }
       })
       .filter(Boolean)
@@ -271,10 +271,10 @@ export class IngestJobQueue {
           const llm = this.createLlm(job)
           const isNote = item.kind === 'note'
           const targetSource = item.source
-          const isPdf = !isNote && (item.kind === 'pdf' || isPdfSource(targetSource))
+          const isDocument = !isNote && (item.kind === 'pdf' || item.kind === 'scroll' || isDirectDocumentSource(targetSource))
           if (isNote) reconcileNotes(this.vaultRoot)
           let media = null
-          if (!isNote && !isPdf) {
+          if (!isNote && !isDocument) {
             try {
               media = this.getMedia ? await this.getMedia(targetSource, { provider: job.provider, model: job.model }) : null
             } catch (error) {
@@ -321,9 +321,9 @@ export class IngestJobQueue {
                 onProgress,
               })
             }
-          } else if (isPdf) {
-            if (typeof this.getDocument !== 'function') throw new Error('未配置 PDF 文档准备器')
-            onProgress({ percent: 2, phase: '读取 PDF 原文件' })
+          } else if (isDocument) {
+            if (typeof this.getDocument !== 'function') throw new Error('未配置直读文档准备器')
+            onProgress({ percent: 2, phase: item.kind === 'scroll' ? '读取 Scrollcase 内嵌数据' : '读取 PDF 原文件' })
             const document = await this.getDocument(targetSource, { provider: job.provider, model: job.model })
             result = await ingestSource(wiki, targetSource, {
               llm,
@@ -541,6 +541,7 @@ export function summarizeJob(job, { groupSize = 10 } = {}) {
       source: items.filter((item) => (item.kind ?? 'source') === 'source').length,
       note: items.filter((item) => item.kind === 'note').length,
       pdf: items.filter((item) => item.kind === 'pdf').length,
+      scroll: items.filter((item) => item.kind === 'scroll').length,
       material: items.filter((item) => item.kind === 'material').length,
     },
     groups,

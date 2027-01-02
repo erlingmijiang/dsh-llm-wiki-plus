@@ -34,7 +34,8 @@ test('系统提示词：引导 Agent 直接用 wiki_* 工具与子代理，不�
     '禁止再使用本地自动转码',
     'workerTasks',
     '不允许创建只负责监控队列的 worker',
-    'PDF 直接入队',
+    'PDF 与 .scroll.html 直接入队',
+    '不强制转 Markdown',
     'p.N',
     'notes/ 正式笔记',
     'notes 目录规则已递归生效',
@@ -82,5 +83,7 @@ test('缓存 Markdown 机制已从底层移除（无 material-cache / save_markd
   }
   assert.equal(fs.existsSync(path.join(root, 'scripts', 'prepare-material-cache.py')), false)
   assert.ok(fs.existsSync(path.join(root, 'scripts', 'read-pdf-source.py')), '应使用新的 PDF 直读脚本')
+  assert.ok(fs.existsSync(path.join(root, 'scripts', 'read-scroll-source.py')), '应使用新的 Scrollcase 直读脚本')
   assert.ok(fs.existsSync(path.join(root, 'src', 'core', 'page-source.js')))
+  assert.ok(fs.existsSync(path.join(root, 'src', 'host', 'scroll-source.js')))
 })

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { vaultPaths } from './store.js'
 import { sourceIdentity, normalizeContent, fileContentHash } from './content-hash.js'
-import { isPdfSource } from './page-source.js'
+import { isPdfSource, isScrollSource } from './page-source.js'
 
 export const TEXT_EXTS = Object.freeze(['.md', '.markdown', '.txt'])
 export const DEFAULT_MAX_FILES = 20
@@ -58,6 +58,7 @@ function walkDir(dir, recursive, out, needs, documents) {
     if (!ent.isFile()) continue
     if (!isTextFile(full)) {
       if (isPdfSource(full)) documents.push({ path: full, kind: 'pdf' })
+      else if (isScrollSource(full)) documents.push({ path: full, kind: 'scroll' })
       else needs.push({ path: full, kind: classifyFile(full) })
       continue
     }
@@ -91,7 +92,7 @@ function listExistingSources(sourceDirs) {
   return map
 }
 
-function listExistingPdfSources(sourceDirs) {
+function listExistingDocumentSources(sourceDirs) {
   const map = new Map()
   const walk = (dir) => {
     let names = []
@@ -99,7 +100,7 @@ function listExistingPdfSources(sourceDirs) {
     for (const ent of names) {
       const full = path.join(dir, ent.name)
       if (ent.isDirectory()) { walk(full); continue }
-      if (!ent.isFile() || !isPdfSource(ent.name)) continue
+      if (!ent.isFile() || (!isPdfSource(ent.name) && !isScrollSource(ent.name))) continue
       try {
         const hash = fileContentHash(full)
         if (!map.has(hash)) map.set(hash, full)
@@ -164,6 +165,7 @@ export function planIntake(vaultRoot, paths, opts = {}) {
     }
     if (!isTextFile(abs)) {
       if (isPdfSource(abs)) documents.push({ path: abs, kind: 'pdf' })
+      else if (isScrollSource(abs)) documents.push({ path: abs, kind: 'scroll' })
       else needsProcessing.push({ path: abs, kind: classifyFile(abs) })
       continue
     }
@@ -206,7 +208,7 @@ export function planIntake(vaultRoot, paths, opts = {}) {
     existing.set(hash, target)
   }
 
-  const existingPdf = listExistingPdfSources(sourceDirs)
+  const existingDocuments = listExistingDocumentSources(sourceDirs)
   const seenDocs = new Set()
   const directDocuments = []
   for (const document of documents) {
@@ -214,7 +216,7 @@ export function planIntake(vaultRoot, paths, opts = {}) {
     seenDocs.add(document.path)
     const abs = document.path
     const hash = fileContentHash(abs)
-    const hit = existingPdf.get(hash)
+    const hit = existingDocuments.get(hash)
     if (hit) {
       duplicates.push({ path: abs, existing: path.relative(vaultRoot, hit).replace(/\\/g, '/') })
       continue
@@ -222,8 +224,8 @@ export function planIntake(vaultRoot, paths, opts = {}) {
     const insideSources = sourceDirs.some((dir) => isUnder(abs, dir))
     const target = insideSources ? abs : contentTarget(sourcesDir, abs, hash)
     const rel = path.relative(vaultRoot, target).replace(/\\/g, '/')
-    directDocuments.push({ from: abs, target, source: rel, copy: !insideSources, hash, kind: 'pdf' })
-    existingPdf.set(hash, target)
+    directDocuments.push({ from: abs, target, source: rel, copy: !insideSources, hash, kind: document.kind })
+    existingDocuments.set(hash, target)
   }
 
   if (items.length + directDocuments.length > maxFiles && !all) {

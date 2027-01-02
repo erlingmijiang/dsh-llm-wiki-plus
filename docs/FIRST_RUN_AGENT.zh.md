@@ -31,15 +31,15 @@
 
 ## Agent 直接接管摄入与子代理分派（v0.1.19）
 
-- 摄入、PDF 直读与队列操作只走 `wiki_*` 工具：不要在 terminal 里查 Studio token / curl 网页接口，也不要另写独立后台 runner。
-- 批量摄入用 `wiki_ingest_batch`：先 `dryRun:true` 看清单；纯文本/笔记/**PDF 直接入持久队列**并立即返回 `jobId`；PDF 由插件读取原文件文本层/低文本页页面图，证据记 PDF 页码（`p.N`）；其它复杂材料（EPUB/.scroll.html/Office 等）返回 `workerTasks`，由 worker 读取原文件并整理为 `notes/` 正式笔记后再入队；不再使用 temp 缓存 Markdown，也没有本地自动转码。
+- 摄入、PDF/.scroll.html 直读与队列操作只走 `wiki_*` 工具：不要在 terminal 里查 Studio token / curl 网页接口，也不要另写独立后台 runner。
+- 批量摄入用 `wiki_ingest_batch`：先 `dryRun:true` 看清单；纯文本/笔记/**PDF 与 `.scroll.html` 直接入持久队列**并立即返回 `jobId`；PDF 读取原文件文本层/低文本页页面图并记 PDF 页码（`p.N`）；`.scroll.html` 直接读取自包含数据包内 `manifest/article.md`，不做 Markdown 转码；其它复杂格式返回 `workerTasks`，由 worker 按格式灵活读取原文件、优先保证信息完整性（不强制转 Markdown），必要时才写 `notes/` 正式笔记后再入队；不再使用 temp 缓存 Markdown，也没有本地自动转码。
 - 用 `wiki_jobs action=wait` / `get` 跟进进度；`summary.groups` 每 10 个一组汇总，适合逐组汇报。
-- 文件很多时用预设内置的 `subagent` / `subagent_fork` 与 Agent Teams：纯文本/PDF 批次可直接入队；非 PDF 复杂材料按 `workerTasks` 分给子代理读取原文件并写正式笔记；共享任务写 `team_task_*`，最后由管家汇总各组结果与失败项。
+- 文件很多时用预设内置的 `subagent` / `subagent_fork` 与 Agent Teams：纯文本/PDF/.scroll.html 批次可直接入队；其它复杂格式按 `workerTasks` 分给子代理按格式灵活读取原文件，优先保留信息完整性（不强制转 Markdown）；共享任务写 `team_task_*`，最后由管家汇总各组结果与失败项。
 
 ## Leader / Worker 与多模态材料链（v0.1.20）
 
 - 管家是 leader：先 `dryRun` 盘点与规划，写验收标准，用 `team_task_*` 建共享任务与依赖；再派 `subagent` / Agent Teams（worker）执行；管家负责核对 `wiki_jobs` 计数、验收结果、排查失败项并 retry/resume 或重派。单文件/轻量任务由管家直接做。
-- **worker 执行模型**：不再创建只监控队列的 worker。PDF 由摄入流水线直接读取原文件并以 `p.N` 页码为证据，不需要 worker 读图或写缓存；worker 只对非 PDF 复杂材料（EPUB/.scroll.html/Office 等）负责：用文件/图像工具读取原始材料，整理为 `notes/` 下的正式 Markdown 笔记，再 `wiki_ingest_batch` 入队，`wiki_jobs wait/get` 验证并汇报完成数/失败数/异常/证据/jobId；不重复规划、不无限再分派。
+- **worker 执行模型**：不再创建只监控队列的 worker。PDF 与 .scroll.html 由摄入流水线直接读取原文件/自包含数据包，不需要 worker 读图或写缓存；worker 只对其它复杂格式负责：用文件/图像工具按格式灵活读取原始材料，优先保证信息完整性，不强制转 Markdown，必要时才写 `notes/` 下的正式笔记，再 `wiki_ingest_batch` 入队，`wiki_jobs wait/get` 验证并汇报完成数/失败数/异常/证据/jobId；不重复规划、不无限再分派。
 - worker 优先使用支持图像输入且与摄入队列不同 provider/model 的模型；只有一个通道时只设一个执行 worker，leader 低频 `wiki_jobs wait` 跟踪，不增设监控 worker；同供应商并发默认 1（`settings.maxProviderConcurrency`），不同供应商可并行。
 - 目录规则（Studio【笔记与分类】）作用于整个 `notes/` 并递归子目录：`*`/`?`/`**`；不含 `/` 的规则匹配顶层目录名或任意目录下同名文件（如 `*.json`、`*.py` 忽略），含 `/` 的规则匹配相对 notes/ 路径（如 `**/*.json`、`docs/**`）；同一路径后写规则优先；类别可手动输入自定义名称。
 - 摄入候选、批量规划、笔记索引与 Agent 系统提示均同步遵循递归排除规则与自定义类别。

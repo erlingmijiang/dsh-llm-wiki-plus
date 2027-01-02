@@ -5,6 +5,15 @@ export function isPdfSource(sourceRel) {
   return /\.pdf$/i.test(String(sourceRel ?? '').replace(/\\/g, '/'))
 }
 
+/** Scrollcase 自包含数据包：HTML 前缀 + 尾部 ZIP（manifest.json / article.md / previews / figures）。 */
+export function isScrollSource(sourceRel) {
+  return /\.scroll\.html$/i.test(String(sourceRel ?? '').replace(/\\/g, '/'))
+}
+
+export function isDirectDocumentSource(sourceRel) {
+  return isPdfSource(sourceRel) || isScrollSource(sourceRel)
+}
+
 /** 将各页文本拼成完整源文本，同时记录每页的字符区间。 */
 export function buildPagedText(pages = []) {
   let text = ''

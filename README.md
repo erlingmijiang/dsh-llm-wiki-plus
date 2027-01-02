@@ -90,7 +90,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 
 安装本插件后，新建会话的预设列表会出现 **「LLM Wiki 管家」**（`llm-wiki-steward`）：它先读 `.wiki/profile.json` 与库状态，再引导初始化、功能介绍与本体/目录规则；预设内置 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等 DSH 委托工具。管家是 **leader**：负责规划批次、建任务、分派、验收与异常排查；子代理/Agent Teams 是 **worker**：按约 10 个文件或一个子目录执行并汇报；单文件/轻量任务由管家直接处理。不会自动创建会话，也不会启动 dsh-master 的总管预设。
 
-- 版本：`0.2.8`（**PDF 直读与缓存机制移除**：删除 temp 缓存 Markdown / `wiki_material` / `save_markdown`；`wiki_ingest_batch` 与队列直接读取原 PDF 的文本层，低文本页临时渲染页面图随块发送，证据定位到 PDF 页码 `p.N`；PDF 不再需要 worker 读图或写缓存。继承 v0.2.7 的两个 issue 修复与 v0.2.6 的本地自动转码移除）
+- 版本：`0.2.9`（**PDF / .scroll.html 直读**：PDF 读原文件文本层/低文本页页面图并记 `p.N`；`.scroll.html` 直接读取自包含数据包内 `manifest/article.md`，不做 Markdown 转码；其它格式由 worker 按格式灵活处理、优先信息完整性，不强制转 Markdown；继续沿用 v0.2.8 的缓存机制移除）
 - 运行环境：DeepSeek Harness desktop（`engines.dsh >= 0.2.0`）、Node.js 20+
 - 存储：纯本地 Markdown + JSONL，无数据库服务、无云端依赖
 - 私用版另见 `dsh-llm-wiki-plus-personal`；本版本不包含冻结分享/导出能力。
@@ -152,7 +152,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **笔记分类与块所有权**：目录规则支持对整个 `notes/` 递归生效、路径/文件名通配忽略（如 `**/*.json`、`*.py`）与自定义类别（不再绑定固定类别）；Agent 只改自己的受管块，人类编辑后仅该块转交人类。
 - **时间与生命周期**：断言支持有效时间、记录时间、复验时间；陈旧只标记待复验，历史断言折叠展示，不自动删除。
 - **Wiki Studio（P1）**：浏览器里的工作台，提供首页、**开始摄入**、笔记分类、同步健康、新手引导和设置；摄入页可勾选笔记/材料、选模型、启动队列并跟踪进度，设置页可更换默认摄入模型与并发等配置，写入需 token + 同源校验。DSH 面板保留快速检索、轻概览、**「＋ 开始摄入」**、设置入口与摄入 dock。
-- **批量摄入**：多选源文件、后台队列、逐文件百分比、中断续跑、内容哈希去重；库外文件复制进 `sources/<内容哈希>/`，旧 `raw/sources/` 原地兼容；`notes/` 有效笔记**直接读取、不复制成第二份**。Agent 侧 `wiki_ingest_batch` 支持 `dryRun` 预检与 `notes/` 目录批量处理：纯文本/笔记/**PDF 直接入队**；PDF 由流水线读取原文件文本层，低文本页渲染页面图随块发送，证据记 PDF 页码（`p.N`）；其它复杂材料（EPUB/.scroll.html/Office 等）返回 `workerTasks`，由 worker 读取原文件并整理为 `notes/` 正式笔记后再入队；不再写 temp 缓存。子代理可用 `wiki_jobs wait` 和按 10 个分组的 `summary.groups` 汇报进度。
+- **批量摄入**：多选源文件、后台队列、逐文件百分比、中断续跑、内容哈希去重；库外文件复制进 `sources/<内容哈希>/`，旧 `raw/sources/` 原地兼容；`notes/` 有效笔记**直接读取、不复制成第二份**。Agent 侧 `wiki_ingest_batch` 支持 `dryRun` 预检与 `notes/` 目录批量处理：纯文本/笔记/**PDF 与 `.scroll.html` 直接入队**；PDF 读取原文件文本层/低文本页页面图并记 PDF 页码；`.scroll.html` 直接读取自包含包内 `article.md`，不做 Markdown 转码；其它复杂格式返回 `workerTasks`，由 worker 按格式灵活读取、优先保证信息完整性，不强制转 Markdown，必要时才写 `notes/` 正式笔记后再入队；不再写 temp 缓存。子代理可用 `wiki_jobs wait` 和按 10 个分组的 `summary.groups` 汇报进度。
 - **两档笔记同步（P2）**：启动/打开 Studio 与 `fs.watch` 只做标题、hash、note_id、改名/detached 和 dirty 结构对账，零 LLM；语义同步由 Studio「同步健康」按钮或 `wiki_ingest note=<id/path>` 显式发起。首次全量，后续只抽 added/changed 段；同 `(s,p,o,q)` 复用 active 断言，支撑变化/消失只产生 reverify/retract 提案。保存即摄入可配置但默认关闭。
 - **changeset 与版本时钟（P2）**：断言写入、watcher、笔记同步、渲染和受管块写入记录 actor/intent/noteOps/claimOps/结果；`.wiki/changesets/` + `events.jsonl` + `state.json` 提供连续 seq 与 notes/claims/render 哈希。Studio 展示 dirty、claim-stale、render-stale、watcher 和最近变更。
 - **安全文本撤销（P2）**：仅有完整 before/after、当前哈希未漂移、且不含 claimOps/ontologyOps 的文本 changeset 可撤销；先预检再确认，成功后追加 reversal 而不抹除历史。create/delete/move、既有断言与本体历史不自动回滚。
@@ -182,7 +182,7 @@ nashsu 的 [llm_wiki](https://github.com/nashsu/llm_wiki) 则把这套方法论�
 - **维护**：写入后查重、摄入后自动渲染/索引、定时一致性扫描、审阅队列限流。
 - **成本与同步**：按操作/模型统计 token 与耗时；检测 verysync 多机修改冲突。
 - **导入**：旧 `llm_wiki` 库与 Obsidian 库只读导入，不修改原库。
-- **Agent 接入**：向模型注入库摘要、17 个 `wiki_*` 工具清单、本体版本与目录规则摘要；「LLM Wiki 管家」预设按 **leader / worker** 分工：纯文本/笔记/PDF 一键入队（PDF 由流水线直接读取原文件和页码证据），其它复杂材料（EPUB/.scroll.html/Office 等）由 worker 读取原文件并写成 `notes/` 正式笔记后再入队；**不创建只监控队列的 worker**；轻量任务管家直接做；关闭 Agent 接入后 Agent 仍可主动调用工具。
+- **Agent 接入**：向模型注入库摘要、17 个 `wiki_*` 工具清单、本体版本与目录规则摘要；「LLM Wiki 管家」预设按 **leader / worker** 分工：纯文本/笔记/PDF/.scroll.html 一键入队（PDF 直读原文件和页码证据；.scroll.html 直读自包含数据包，不转码），其它复杂格式由 worker 按格式灵活读取、优先保证信息完整性，必要时才写 `notes/` 正式笔记后再入队；**不创建只监控队列的 worker**；轻量任务管家直接做；关闭 Agent 接入后 Agent 仍可主动调用工具。
 - **DSH 集成**：侧栏 + 主面板启动器（仅顶部按钮：Agent 接入、＋ 开始摄入、打开工作台）+ 顶部工具页（独立快速检索）；模型与凭据复用 DSH。库管理、审批（审阅/本体）与设置均在浏览器工作台。
 
 ## 架构
@@ -255,6 +255,7 @@ dsh-llm-wiki-plus/
 │  ├─ m3-seed.js             审阅队列、钩子验收
 │  ├─ m4-seed.js             成本、同步、导入验收
 │  ├─ read-pdf-source.py     PDF 文本层读取与低文本页临时页面图渲染（Host 调用）
+│  ├─ read-scroll-source.py  .scroll.html 自包含数据包读取（manifest/article.md）
 │  ├─ bench-claim-write.mjs   合成写入基准（1K/10K/18K 断言，验证增量写入）
 │  └─ graph-page-harness.mjs 图谱页面本地校验台（假数据 + 最小 HTTP 服务）
 └─ src/
@@ -280,8 +281,8 @@ dsh-llm-wiki-plus/
    │  ├─ source-intake.js    批量源纳管：解析路径、复制、哈希去重、数量上限
    │  ├─ source-layout.js    sources 与旧 raw/sources 兼容解析
    │  ├─ intake-candidates.js 统一摄入候选白名单（sources + 有效 notes，启动前复核）
-   │  ├─ ingest-batch-plan.js 批量摄入规划：notes 文本、PDF 直读与其它复杂材料分流
-   │  ├─ page-source.js       分页文本/pageMap 与 PDF 页码证据定位
+   │  ├─ ingest-batch-plan.js 批量摄入规划：notes 文本、PDF/.scroll.html 直读与其它复杂材料分流
+   │  ├─ page-source.js       分页文本/pageMap、PDF 与 .scroll.html 类型与证据定位
    │  ├─ vault-state.js      共享增量状态：claim/实体索引、批写、缓存失效
    │  ├─ lint.js             结构体检：孤儿/缺页/无证据/断链/漂移/本体外谓词
    │  ├─ knowledge-health.js 知识健康三扫描：断言冲突 / 一词多义嫌疑 / 结构缺口（零 LLM）
@@ -297,6 +298,7 @@ dsh-llm-wiki-plus/
       ├─ graph-page.js       图谱页面渲染入口（每次请求现读 HTML）
       ├─ graph-page.html     图谱独立页面（内联 CSS/JS，无第三方依赖）
       ├─ pdf-source.js       PDF 直读桥接：文本层/页面图准备与附件转存（不写缓存）
+      ├─ scroll-source.js    .scroll.html 直读桥接：读取内嵌 manifest/article.md（不转码）
       ├─ studio-page.js      Wiki Studio 渲染入口
       └─ studio-page.html    Studio 工作台（分类、健康、设置）
 ```
@@ -421,7 +423,7 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 1. 点主面板右上「＋ 开始摄入」（或概览页「开始摄入」、Studio「＋ 开始摄入」）进入摄入页；也可以让 Agent 调 `wiki_ingest_batch`
 2. 材料放进 `<vault>/sources/incoming/`，或把库外文件/目录路径交给 Agent 复制进来（不移动原件、按内容哈希去重）；`notes/` 里分类目录下的有效笔记会直接出现在候选里，**不复制**
 3. 扫描 → 勾选笔记/文件 → 选模型 → 开始批量摄入；超过 20 个会要求确认
-4. PDF 直接入队：插件读取原 PDF 文本层，低文本/扫描页渲染成临时页面图随块发送，证据落到 PDF 页码（如 `p.3`）。EPUB / `.scroll.html` / Office 等其它复杂材料仍返回 `workerTasks`，由 worker 读取原文件整理为 `notes/` 正式笔记后再入队；不再有 temp 缓存 Markdown，也没有本地自动转换引擎。
+4. PDF 与 `.scroll.html` 直接入队：PDF 读取原 PDF 文本层，低文本/扫描页渲染成临时页面图随块发送，证据落到 PDF 页码（如 `p.3`）；`.scroll.html` 直接读取自包含数据包中的 `manifest.json` / `article.md`，不做 Markdown 转码。EPUB / Office 等其它复杂材料仍返回 `workerTasks`，由 worker 按格式灵活读取原文件、优先保证信息完整性，不强制转 Markdown，必要时才写 `notes/` 正式笔记后再入队；不再有 temp 缓存 Markdown，也没有本地自动转换引擎。
 5. 队列逐项显示百分比与阶段；关闭页面不影响后台任务
 6. 发起摄入的会话会锁定输入并显示红色进度卡；其他会话只提示同模型占用，不会被锁
 7. DSH 重启后任务标「已中断」，不会自动花钱续跑；在浮层或队列里点「继续」才从断点续跑
@@ -441,12 +443,13 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 - 被 `excluded` 的文件/嵌套目录不进入摄入候选、待转换清单、批量规划与笔记索引；根目录散文件仍视为草稿排除。
 - 规则保存在 `<vault>/.wiki/notes-policy.yaml`；Studio 的「Agent 建议」只生成候选草案，保存仍需人工点击；Agent 系统提示会注入当前默认类别、类别与规则摘要。
 
-### PDF 直读与证据页码
+### PDF / .scroll.html 直读与证据
 
 - `wiki_ingest_batch` 收到 PDF 后直接入队；队列用宿主的 `preparePdfDocument` 读取原文件，不再要求 worker 写 `temp` 缓存。
 - PDF 文本层可用时按页提取文本；低文本页由 Python/PyMuPDF 渲染为临时 PNG，再保存为 DSH 图片附件随该页块发送。临时目录在转存附件后清理，不落在 `notes/**/temp`。
 - 证据字段：`src` 是原 PDF 相对路径（如 `notes/.../paper.pdf`），`loc` 是 PDF 页码（`p.1`、`p.2`；跨页时 `p.1,3`），有页码时另写 `page`/`pages` 字段；`hash`/`version_hash` 是 PDF 文件内容哈希。
-- `wiki_ingest` / HTTP 摄入同样支持 PDF 直读。EPUB / `.scroll.html` / Office 等尚未直读的格式仍返回 `workerTasks`，worker 需读取原文件并写成 `notes/` 正式 Markdown 笔记后再入队；禁止写入 temp 缓存或使用本地自动转码。
+- `.scroll.html` 由 `make-scrollcase` 自包含数据包承载：HTML 前缀是阅读器，尾部 ZIP 内含 `manifest.json` / `article.md` / `previews/` / `figures/`。摄入直接读取包内 `article.md`（保留原有 Markdown 与结构），不做 HTML→Markdown 转码；证据 `src` 指向原 `.scroll.html`。
+- `wiki_ingest` / HTTP 摄入同样支持 PDF 与 .scroll.html 直读。EPUB / Office 等其它格式仍返回 `workerTasks`，由 worker 按格式灵活读取原文件并优先保证信息完整性；不强制转 Markdown，必要时才写 `notes/` 正式笔记后再入队；禁止写入 temp 缓存或使用本地自动转码。
 - PDF 直读需要 Python 3.11+ 与 `pymupdf`。如果模型不支持图像输入，文本层可用时仍可正常摄入；无文本层的扫描件会明确报告需要视觉模型/OCR，不会静默产出 0 条。
 
 ### 漏洞体检与修复
@@ -492,8 +495,8 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 
 「LLM Wiki 管家」预设额外内置 DSH 的 `subagent` / `subagent_fork` / `send_message` / `team_task_*` 等委托能力，按 **leader / worker** 模式工作：
 
-- **管家（leader）**：先用 `wiki_ingest_batch dryRun` 盘点，规划批次与验收标准；纯文本/笔记/PDF 可直接入队；`workerTasks` 里的非 PDF 复杂材料用 `team_task_*` 建共享任务并调度 worker；通过 `wiki_jobs` 汇总计数、核对失败项、验收结果，必要时 retry/resume 或重派。**不创建只负责监控队列的 worker**。
-- **子代理（worker）**：对非 PDF 复杂材料（EPUB/.scroll.html/Office 等）读取原文件并整理成 `notes/` 正式 Markdown 笔记，再调用 `wiki_ingest_batch` 入队并验证；PDF 已由流水线直读，不需要 worker 读图或写缓存。不重复规划、不无限再分派、不只在队列里挂机等待。
+- **管家（leader）**：先用 `wiki_ingest_batch dryRun` 盘点，规划批次与验收标准；纯文本/笔记/PDF/.scroll.html 可直接入队；`workerTasks` 里的其它格式材料用 `team_task_*` 建共享任务并调度 worker；通过 `wiki_jobs` 汇总计数、核对失败项、验收结果，必要时 retry/resume 或重派。**不创建只负责监控队列的 worker**。
+- **子代理（worker）**：对其它复杂格式（EPUB/Office 等）按格式灵活读取原文件、优先保证信息完整性（不强制转 Markdown；必要时才写成 `notes/` 正式笔记），再调用 `wiki_ingest_batch` 入队并验证；PDF 与 .scroll.html 已由流水线直读，不需要 worker 读图或写缓存。不重复规划、不无限再分派、不只在队列里挂机等待。
 - **轻量任务**：单文件、单篇笔记或简单查询由管家直接执行，不强行派子代理。
 - **硬规则**：摄入、PDF 直读、队列查看一律使用 `wiki_*` 工具；不要通过 terminal/curl 操作 Studio 网页接口，不要另写独立后台摄入脚本或绕过插件队列。
 
@@ -503,7 +506,7 @@ ln -s "$HOME/.dsh/local-plugin/dsh-llm-wiki-plus" "$HOME/.dsh/profiles/desktop/n
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `wiki_search` / `wiki_ask`          | 快查（scope=claims/raw/auto，raw 为只读原文旁路）/ 深查（impact、history、dispute、gap；gap 登记研究问题进缺口台账）                                        |
 | `wiki_page` / `wiki_ontology`       | 读页面 / 读本体；本体可 propose、列 proposals、validate                                                                                   |
-| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force，PDF 直读原文件文本层/页面图）或笔记增量同步（`note=<id/path>` / `allDirty:true`，默认后台队列）；`wiki_ingest_batch` 支持 notes 目录、PDF 直读、`dryRun`、`all`、`maxFiles`（非 PDF 复杂材料返回 `workerTasks`） |
+| `wiki_ingest` / `wiki_ingest_batch` | 源摄入（resume/force，PDF 与 .scroll.html 直读）或笔记增量同步（`note=<id/path>` / `allDirty:true`，默认后台队列）；`wiki_ingest_batch` 支持 notes 目录、PDF/.scroll.html 直读、`dryRun`、`all`、`maxFiles`（其它复杂格式返回 `workerTasks`） |
 | `wiki_jobs`                         | 队列 list/get/wait（1s–300s）/cancel/clear/retry/resume；返回每 10 个一组的 `summary.groups` 进度摘要与当前项 |
 | `wiki_research`                     | 多轮研究记账：start/round/status/archive/propose；研究产出一律不可信，笔记写 notes/inbox，证据写 sources/，断言只入审阅队列 |
 | `wiki_lint`                         | scan 结构体检（零 LLM，含 conflicts/polysemy/gaps 知识健康清单）/ gaps 语义缺口（显式开启，可传 question 登记缺口台账）/ entities 无效实体诊断 / cleanup 生成清理提案（人工批） |
@@ -599,6 +602,8 @@ PDF 直读产物约定：
 临时目录用后即删，不写入 notes/**/temp，也不生成缓存 Markdown。
 ```
 
+`.scroll.html` 直读同样不生成缓存：直接使用尾部 ZIP 里的 `article.md` 与 `manifest.json`，不做 HTML→Markdown 转码。
+
 断言记录示例：
 
 ```json
@@ -637,7 +642,7 @@ node scripts/m3-seed.js
 node scripts/m4-seed.js
 ```
 
-当前基线：447/447 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、递归通配规则、Agent 批量/子代理流程、模型解析/配置、LLM 瞬态重试、进度文件名哈希、去重索引、共享增量状态、批写/增量渲染、PDF 直读与页码证据、供应商并发调度、DSH 0.4 预设兼容性、yaml-lite Unicode 键与原子本体写入、client 可选注入测试。
+当前基线：448/448 单元测试（`npm test`）；其中原 M0–M4 的 45 项保持通过，新增四层目录、notes 分类/索引、块所有权、时间模型、Studio 页面、同步取消、台账基线、管家开场白、递归通配规则、Agent 批量/子代理流程、模型解析/配置、LLM 瞬态重试、进度文件名哈希、去重索引、共享增量状态、批写/增量渲染、PDF 直读与页码证据、Scrollcase 包内 article.md 直读、供应商并发调度、DSH 0.4 预设兼容性、yaml-lite Unicode 键与原子本体写入、client 可选注入测试。
 
 轻量 Obsidian 副本演练（源库只读，目标库必须不存在）：
 
@@ -701,7 +706,7 @@ npm run graph:harness
 | PDF 直读失败或提示缺依赖 | 安装 `pymupdf`；多 Python 环境用 `DSH_WIKI_PYTHON` 指定；确认 Python 能 `import fitz` |
 | 某类 `.json` / `.py` 文件仍在候选里 | 到 Studio「笔记与分类」添加并保存忽略规则（如 `*.json` → `excluded`、`*.py` → `excluded` 或 `**/*.json`）；保存后重新扫描/预览确认 |
 | 自定义类别不生效或没有筛选 | 确认规则类别拼写与默认类别；保存后在预览/笔记索引里重扫；除 `excluded`/`technical` 外自定义类别都会按笔记处理 |
-| Agent 摄入 PDF 仍返回 `workerTasks`、没有 `jobId` | 确认运行的是 v0.2.8+ 且已重载插件；PDF 应直接返回 jobId。若是 EPUB/Office 等非 PDF 材料，则仍由 worker 读取原文件并写成 `notes/` 正式笔记后再入队 |
+| Agent 摄入 PDF/.scroll.html 仍返回 `workerTasks`、没有 `jobId` | 确认运行的是 v0.2.9+ 且已重载插件；PDF 与 .scroll.html 应直接返回 jobId。若是 EPUB/Office 等其它格式，则由 worker 按格式灵活读取，必要时写 `notes/` 正式笔记后再入队 |
 | 图谱为空 | 需要实体间的断言；字面量不进图 |
 | schema.md 被覆盖 | 预期行为；改 `ontology.yaml` 后重新生成 |
 | 端口变化后 API 404 | 用当前 GUI 端口；路由为 `/__dsh-llm-wiki/api-v1` |
@@ -781,6 +786,7 @@ npm run graph:harness
 | **v0.2.6** | **移除本地自动转码**：删除 `wiki_material convert` 与本地转换引擎/子智能体、`wiki_ingest_batch` 的 `materialMode=auto`/`engine` 及宿主队列材料自动转换；未缓存材料统一返回 `workerTasks`，仅保留 worker 原始材料读取链路（`analyze` / `render_pages` / `save_markdown`）。441 测试全绿 |
 | **v0.2.7** | **两个 GitHub issue 修复**：① issue #2——yaml-lite 裸键支持 Unicode，特殊键用双引号写出并解析裸键/单双引号键（含行内对象），只在引号外识别 `#` 注释，双引号值用 JSON 反转义，保留字/数字形字符串写出时加引号；`writeOntology` 写前回读校验并写临时文件后原子 `rename`，失败清理临时文件且不覆盖旧本体；② issue #1——client 仅必需注入 `slots`，`topTools` 改为可选服务访问（`ctx.get` / `window.__dshTopTools` 兜底），DSH 0.3.0-rc.5 下不再 waiting for activation。新增 6 个回归测试，448 测试全绿 |
 | **v0.2.8** | **PDF 直读、移除缓存机制**：删除 `material-cache.js` / `material-converter.js` / `prepare-material-cache.py` / `material-cache` 测试与 `wiki_material` 工具；`wiki_ingest_batch` 的 PDF 直接入队，队列读取原 PDF 文本层，低文本页临时渲染页面图并转为附件，证据以原 PDF 路径 + `p.N` 页码落库；`notes/**/temp` 旧缓存被忽略；其它复杂材料改由 worker 读取原文件并写 notes 正式笔记；新增 PDF 直读与队列测试。447 测试全绿 |
+| **v0.2.9** | **.scroll.html 直读与格式灵活策略**：`.scroll.html` 直接读取尾部 ZIP 内 `manifest.json` / `article.md`，不做 HTML→Markdown 转码、不写缓存；候选/规划/队列/Studio 识别 `scroll` 直读项；其它格式不强制转 Markdown，由 worker 按格式灵活读取、优先保证信息完整性；新增 Scrollcase 包读取测试，448 测试全绿 |
 | **v0.1.7** | **修复预设加载**：`tool-fs-search` 补上必填 `sampleOverCapGlobResults: false`，解决「LLM Wiki 管家」选择时报 `invalid config`。381 测试 |
 | **v0.1.6** | **LLM Wiki 管家预设**：`cordis.patch.yml` 注册可选 Agent 预设 `llm-wiki-steward`（order 94），包含人格、指令、时间、文件、搜索、待办、Web 与压缩；只在新会话中手动选择，不自动创建会话，不触碰 dsh-master 总管。381 测试 |
 | **v0.1.5** | **使用反馈修复**：首页摘要改内存+磁盘缓存并后台刷新；默认模型选择跳过无模型 provider（修复 Agent 摄入/同步全批失败）；摄入锁定只盖输入框；新增临时忽略列表；图谱支持全部节点、布局缓存、四参数调节与节点拖动；审阅新增「生成 AI 解读」按钮。381 测试、16 基准门槛全绿 |

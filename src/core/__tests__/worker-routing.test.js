@@ -14,10 +14,11 @@ test('批量路由：PDF 直接入队，非 PDF 复杂材料返回 workerTasks',
     { source: 'notes/a.md', kind: 'note' },
     { source: 'sources/x/y.md', kind: 'source' },
     { source: 'notes/paper.pdf', kind: 'pdf' },
+    { source: 'notes/blog.scroll.html', kind: 'scroll' },
     { source: 'notes/book.epub', kind: 'material' },
   ]
   const worker = partitionBatchRoutes(items)
-  assert.equal(worker.autoItems.length, 3)
+  assert.equal(worker.autoItems.length, 4)
   assert.equal(worker.workerTasks.length, 1)
   assert.equal(worker.workerTasks[0].path, 'notes/book.epub')
   assert.match(worker.workerTasks[0].suggestedFlow, /notes\//)
@@ -60,12 +61,14 @@ test('wiki_ingest_batch 默认路由：PDF 与纯文本直接入队，旧缓存�
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'a.md'), '# A\n正文\n', 'utf8')
   fs.writeFileSync(path.join(dir, 'paper.pdf'), 'fake pdf', 'utf8')
+  fs.writeFileSync(path.join(dir, 'blog.scroll.html'), '<html></html>', 'utf8')
   fs.mkdirSync(path.join(dir, 'temp', 'paper.pdf'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'temp', 'paper.pdf', 'paper.md'), '# Paper\n正文\n', 'utf8')
   const { planNoteIngestBatch } = await import('../ingest-batch-plan.js')
   const planned = planNoteIngestBatch(root, [dir])
   assert.ok(planned.items.some((item) => item.source === 'notes/【Agent】/a.md' && item.kind === 'note'))
   assert.ok(planned.items.some((item) => item.source === 'notes/【Agent】/paper.pdf' && item.kind === 'pdf'))
+  assert.ok(planned.items.some((item) => item.source === 'notes/【Agent】/blog.scroll.html' && item.kind === 'scroll'))
   assert.ok(!planned.items.some((item) => item.source.includes('/temp/')), '不再收集旧缓存 markdown')
   assert.ok(!planned.items.some((item) => item.kind === 'material'))
 })

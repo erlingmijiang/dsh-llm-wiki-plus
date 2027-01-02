@@ -9,7 +9,7 @@ import { vaultPaths } from './store.js'
 import { ledgerSourceIndexSync, LEDGER_OPS, isSourceSettled } from './ingest-ledger.js'
 import { sourceIdentity, fileContentHash } from './content-hash.js'
 import { extractImageRefs, resolveNoteImage } from './note-media.js'
-import { isPdfSource } from './page-source.js'
+import { isPdfSource, isScrollSource } from './page-source.js'
 
 const TEXT_SET = new Set(TEXT_EXTS)
 
@@ -39,6 +39,7 @@ export function listIntakeCandidates(vaultRoot) {
     }
     if (TEXT_SET.has(extension)) candidates.push({ ...base, eligible: true })
     else if (isPdfSource(item.path)) candidates.push({ ...base, eligible: true, kind: 'pdf', document: true })
+    else if (isScrollSource(item.path)) candidates.push({ ...base, eligible: true, kind: 'scroll', document: true })
     else needsProcessing.push({ ...base, kind: classifyFile(item.path) })
   }
 
@@ -82,6 +83,7 @@ export function listIntakeCandidates(vaultRoot) {
     // 笔记引用的本地图片会随笔记一起发送（多模态模型），不再单独列为「需要先转换」。
     else if (file.class !== 'technical' && !referencedNoteImages.has(relative)) {
       if (isPdfSource(relative)) candidates.push({ ...base, eligible: true, kind: 'pdf', document: true })
+      else if (isScrollSource(relative)) candidates.push({ ...base, eligible: true, kind: 'scroll', document: true })
       else needsProcessing.push({ ...base, kind: classifyFile(relative) })
     }
   }
@@ -103,7 +105,7 @@ export function listIntakeCandidates(vaultRoot) {
     item.lastIngestClaims = rec.lastClaims ?? 0
     item.ingestedAt = rec.lastIngestTs ?? rec.lastTs ?? null
     let currentHash = null
-    if (item.kind === 'pdf') {
+    if (item.kind === 'pdf' || item.kind === 'scroll') {
       try { currentHash = fileContentHash(path.join(vaultRoot, ...item.path.split('/'))) } catch { currentHash = null }
     } else if (item.origin === 'source') {
       // sources/<hash16>/… 目录名即内容哈希前缀，无需读文件
@@ -139,6 +141,7 @@ export function listIntakeCandidates(vaultRoot) {
       notes: candidates.filter((item) => item.origin === 'notes').length,
       sources: candidates.filter((item) => item.origin === 'source').length,
       pdf: candidates.filter((item) => item.kind === 'pdf').length,
+      scroll: candidates.filter((item) => item.kind === 'scroll').length,
       needsProcessing: needsProcessing.length,
       processed: candidates.filter((item) => item.processed).length,
       zeroClaim: candidates.filter((item) => item.zeroClaimRetry).length,

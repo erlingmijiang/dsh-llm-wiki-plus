@@ -16,7 +16,7 @@ import { pickEntityType } from './entity-typing.js'
 import { buildDocumentTree, sectionMapFromTree } from './document-tree.js'
 import { alignClaimEvidence } from './evidence-alignment.js'
 import { normalizeDigestLinks } from './digest-links.js'
-import { isPdfSource, evidencePageNumbers } from './page-source.js'
+import { isPdfSource, isScrollSource, evidencePageNumbers } from './page-source.js'
 
 // ── 默认预算（每源）───────────────────────────────────────────
 export const DEFAULT_BUDGET = Object.freeze({
@@ -170,6 +170,7 @@ export async function ingestSource(wiki, sourceRel, opts) {
     ? opts.text
     : (() => {
         if (isPdfSource(sourceRel)) throw new Error('PDF 摄入需要宿主先提取文本层/页面图')
+        if (isScrollSource(sourceRel)) throw new Error('Scrollcase 摄入需要宿主先提取内嵌 article.md')
         return fs.readFileSync(fullPath, 'utf8')
       })()
   const identity = opts.identity ?? sourceIdentity(text)
