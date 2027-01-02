@@ -1256,7 +1256,9 @@
       // ── 注册 ─────────────────────────────────────────────────
       return {
         name: 'dsh-llm-wiki-plus',
-        inject: ['slots', 'topTools'],
+        // topTools 是可选服务：DSH 0.3.0-rc.5 等环境没有该服务，不能作为必需注入，
+        // 否则 client fiber 会一直 pending（waiting for activation）。只在宿主提供时再注册顶栏入口。
+        inject: ['slots'],
         apply: function (ctx) {
           ctx.slots.inject('main', function () {
             return ctx.slots.register({ name: 'main', key: 'llm-wiki', label: 'LLM Wiki', order: 10 }, Panel)
@@ -1271,8 +1273,11 @@
             }, function () { return h('span', { style: { fontSize: 18, lineHeight: 1 } }, '◇') })
           })
           try {
-            if (ctx.topTools && typeof ctx.topTools.register === 'function') {
-              ctx.topTools.register({
+            let topTools = ctx.topTools
+            if (!topTools && typeof ctx.get === 'function') topTools = ctx.get('topTools')
+            if (!topTools && typeof window !== 'undefined') topTools = window.__dshTopTools
+            if (topTools && typeof topTools.register === 'function') {
+              topTools.register({
                 id: 'llm-wiki-plus:search',
                 title: 'Wiki 搜索',
                 order: 49,
@@ -1281,7 +1286,7 @@
                   return h('div', { style: { width: props.size.width, height: props.size.height, overflow: 'auto', padding: 24, boxSizing: 'border-box', font: FONT } }, h(SearchView))
                 },
               })
-              ctx.topTools.register({
+              topTools.register({
                 id: 'llm-wiki-plus:main',
                 title: 'LLM Wiki',
                 order: 50,

@@ -30,7 +30,18 @@ export function writeOntology(vaultRoot, ontology) {
   const P = vaultPaths(vaultRoot)
   fs.mkdirSync(path.dirname(P.ontology), { recursive: true })
   const text = stringifyYamlLite(ontology)
-  fs.writeFileSync(P.ontology, text, 'utf8')
+  // 写前回读校验：任何序列化问题都不得把已有本体写成不可解析的文件。
+  if (JSON.stringify(parseYamlLite(text)) !== JSON.stringify(ontology)) {
+    throw new Error('本体 YAML 回读校验失败，已取消写入')
+  }
+  const temporary = `${P.ontology}.${process.pid}.${Date.now()}.tmp`
+  try {
+    fs.writeFileSync(temporary, text, 'utf8')
+    fs.renameSync(temporary, P.ontology)
+  } catch (error) {
+    try { fs.unlinkSync(temporary) } catch { /* 临时文件可能尚未创建 */ }
+    throw error
+  }
 }
 
 /** 创建一份最小骨架本体（M0 用）。 */
